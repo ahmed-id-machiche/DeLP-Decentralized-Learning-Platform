@@ -1,3 +1,5 @@
+import {integrityAbi, proofText, matches} from './integrity.js'
+
 export function message(key, action, payload) {
   return 'DeLP local quiz | ' + action + '\nCourse: ' + key + '\n' + JSON.stringify(payload)
 }
@@ -24,20 +26,53 @@ function add(parent, tag, text = '', className = '') {
 export function setupQuiz(getContract) {
   const byId = id => document.getElementById(id)
   const input = byId('quizId'), body = byId('quizBody'), notice = byId('quizNotice')
+  const receipt = byId('quizReceipt'), status = byId('receiptStatus')
+  receipt.oninput = () => { status.textContent = '' }
+  byId('clearReceipt').onclick = () => { receipt.value = ''; receipt.oninput() }
+  byId('saveReceipt').onclick = () => {
+    if (!receipt.value.trim()) return status.textContent = 'Enter a receipt first.'
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([receipt.value],{type:'application/json'}))
+    link.download = 'delp-quiz-'+Date.now()+'.json'
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+  }
+  byId('verifyReceipt').onclick = async () => {
+    const raw = receipt.value
+    let proof
+    try {
+      proof = JSON.parse(raw)
+      proofText(proof)
+    } catch { return status.textContent = 'Invalid receipt. Paste the full JSON from your download.' }
+    status.textContent = 'Checking Hardhat Local…'
+    try {
+      const {ethers} = await import('../ethers-5.6.esm.min.js')
+      const {address} = await api('registry')
+      const provider = new ethers.providers.JsonRpcProvider({url:'http://127.0.0.1:8545',skipFetchSetup:true},31337)
+      const registry = new ethers.Contract(address,integrityAbi,provider)
+      const ok = address === proof.registry && await matches(registry,proof,ethers.utils.id)
+      if (raw === receipt.value) status.textContent = ok ?
+        'Match. These answers match the on-chain record for course #'+proof.courseId+' and '+proof.student+'.' :
+        'Mismatch. The receipt was changed or this attempt is missing from the local blockchain.'
+    } catch {
+      if (raw === receipt.value) status.textContent = 'Check unavailable. Confirm the local server and QuizIntegrity deployment.'
+    }
+  }
   let generation = 0
-  function reset() {
+  function reset(clearPrivate = true) {
+    if (clearPrivate) byId('clearReceipt').onclick()
     generation++
     body.inert = false
     body.replaceChildren()
     notice.textContent = 'Open a course as its creator to publish or review results. Enrolled students can take the quiz.'
   }
   reset()
-  input.oninput = reset
+  input.oninput = () => reset(false)
   byId('quizOpen').onclick = () => open(false)
   byId('practice').onclick = () => open(true)
 
   async function open(practice) {
-    reset()
+    reset(false)
     const current = generation
     const valid = () => generation === current
     const id = input.valueAsNumber
@@ -156,7 +191,7 @@ export function setupQuiz(getContract) {
       function take() {
         body.replaceChildren()
         add(body,'h3',data.questions.length + ' questions | 70% to pass')
-        if (!practice) add(body,'p','Your wallet address and best score will be visible to users of this local server.')
+        if (!practice) add(body,'p','Sign your answers, then confirm one Hardhat transaction per attempt. Your answers go to the grader. Only a salted hash and public identifiers go on-chain. Save your private receipt below before another attempt.')
         const form = add(body,'form')
         data.questions.forEach(([prompt,...choices],i) => {
           const box = add(form,'fieldset')
@@ -173,7 +208,33 @@ export function setupQuiz(getContract) {
           event.preventDefault()
           const answers = [...new FormData(form).values()].map(Number)
           run(async () => {
-            const result = practice ? await api('check',id,answers) : await signed('submit',answers)
+            let result
+            if (practice) result = await api('check',id,answers)
+            else {
+              if (!data.registry) throw Error('Deploy QuizIntegrity and restart the quiz server.')
+              const {ethers} = await import('../ethers-5.6.esm.min.js')
+              const registry = new ethers.Contract(data.registry,integrityAbi,contract.signer)
+              if (await registry.courses() !== contract.address) throw Error('Wrong course deployment.')
+              const random = () => ethers.utils.hexlify(ethers.utils.randomBytes(32))
+              const proof = {student:account,courseId:id,registry:data.registry,version:data.version,
+                attempt:random(),salt:random(),answers}
+              const digest = ethers.utils.id(proofText(proof))
+              if (!valid()) return
+              notice.textContent = 'Sign your quiz submission in MetaMask.'
+              const signature = await contract.signer.signMessage(message(data.key,'submit',proof))
+              if (!valid()) return
+              notice.textContent = 'Confirm the submission proof transaction in MetaMask.'
+              const tx = await registry.record(id,proof.attempt,digest)
+              if (valid()) {
+                receipt.value = JSON.stringify(proof,null,2)
+                receipt.oninput()
+                notice.textContent = 'Waiting for confirmation…'
+              }
+              await tx.wait()
+              if (!valid()) return
+              notice.textContent = 'Proof recorded. Checking answers…'
+              result = await api('submit',id,proof,signature)
+            }
             if (!valid()) return
             window.dispatchEvent(new CustomEvent('quizScore',{detail:(practice?'Practice':'Course #'+id)+' '+result.score+'%'}))
             body.replaceChildren()
@@ -182,6 +243,7 @@ export function setupQuiz(getContract) {
             add(body,'p',result.correct + ' of ' + result.total + ' correct. ' +
               (result.passed && !practice ? 'Your teacher can now record your pass on-chain.' : 'You need 70% to pass.'))
             add(body,'button','Retake quiz').onclick = () => open(practice)
+            if (!practice) add(body,'p','Proof recorded. Download your private receipt below.')
           })
         }
       }

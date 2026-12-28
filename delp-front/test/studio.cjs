@@ -83,6 +83,13 @@ async function run() {
   assert.equal(await populate(hre.ethers.provider),student.address)
   await assert.rejects(populate(hre.ethers.provider),/empty local catalog/)
   const [id]=await course.getAddressToCertificates(student.address)
+  // ethers retains the highest block it saw before switching to this test chain.
+  const liveHeight=BigInt((await request(base.replace('8080','8545'),{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({jsonrpc:'2.0',id:1,method:'eth_blockNumber',params:[]})
+  }).then(r=>r.json())).result)
+  const height=BigInt(await hre.ethers.provider.getBlockNumber())
+  if(liveHeight>height) await hre.network.provider.send('hardhat_mine',['0x'+(liveHeight-height).toString(16)])
   global.fetch=async (url,opts)=>{
     assert.equal(new URL(url).port,'8545')
     const {id,method,params}=JSON.parse(Buffer.from(opts.body).toString())

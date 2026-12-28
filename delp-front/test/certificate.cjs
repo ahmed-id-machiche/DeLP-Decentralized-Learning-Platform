@@ -1,0 +1,28 @@
+﻿const assert = require('node:assert/strict')
+const test = require('node:test')
+const {certificateLink,qrImage,checkCertificate} = require('../main/certificate.js')
+
+test('QR link checks live ownership and rejects stale or changed links', async ()=>{
+  process.chdir(require('node:path').resolve(__dirname,'../../DeLP'))
+  process.env.HARDHAT_NETWORK='hardhat'
+  const hre=require('../../DeLP/node_modules/hardhat')
+  const [,student]=await hre.ethers.getSigners()
+  const token=await hre.ethers.deployContract('DeLT')
+  const course=await hre.ethers.deployContract('CourseManagement',[token.target])
+  await require('./demo.cjs')(hre.ethers.provider)
+  const [event]=await course.queryFilter(course.filters.CertificateIssued())
+  const link=certificateLink('http://127.0.0.1:8080/main/main.html',event)
+  assert.match(qrImage(link),/^data:image\/gif;base64,R0lG/)
+  global.window=globalThis
+  const {ethers}=require('../ethers-5.6.esm.min.js')
+  const {abi,contractAddress}=require('../constants.js')
+  const provider=new ethers.providers.Web3Provider(hre.network.provider)
+  const chain=new ethers.Contract(contractAddress,abi,provider)
+  const check=url=>checkCertificate(chain,url)
+  assert.equal((await check(link)).event.args.student,student.address)
+  assert.match((await check(link.replace(event.transactionHash,'0x'+'0'.repeat(64)))).message,/No matching/)
+  assert.match((await check(link.replace('certificate=','certificate=-'))).message,/Invalid/)
+  await (await course.connect(student).burn(event.args.tokenId)).wait()
+  await new Promise(resolve=>setTimeout(resolve,350))
+  assert.match((await check(link)).message,/burned/)
+})

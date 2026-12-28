@@ -44,6 +44,10 @@
       <dialog id="reader" aria-label="Interactive lesson"></dialog>
     </div>
     <div id="Explorer" class="tabcontent">
+      <section id="certificateCheck" hidden>
+        <div class="row"><h2>Certificate check</h2><button id="recheck">Check again</button></div>
+        <div id="certificateResult" role="status"></div>
+      </section>
       <div class="row"><h2>Network overview</h2><span id="chainStatus" role="status"></span><button id="refresh">Refresh</button></div>
       <section id="stats"></section>
       <section><h2>Verify a learner</h2>
@@ -63,6 +67,19 @@
             </div>
             <p id="quizNotice" role="status"></p>
             <div id="quizBody"></div>
+        </section>
+        <section>
+            <h2>Verify a quiz submission</h2>
+            <p>Keep your receipt private. It contains your answers (0 = A, 1 = B, 2 = C).
+            Save a copy before leaving. Verification checks the answers against Hardhat Local without sending them to the blockchain.</p>
+            <label for="quizReceipt">Private receipt</label>
+            <textarea id="quizReceipt" rows="7" maxlength="4096" spellcheck="false" placeholder="Paste a saved receipt here"></textarea>
+            <div class="quizTools">
+                <button id="verifyReceipt">Check receipt</button>
+                <button id="saveReceipt" class="secondary">Download receipt</button>
+                <button id="clearReceipt" class="secondary">Clear</button>
+            </div>
+            <p id="receiptStatus" role="status"></p>
         </section>
     </div>
 
@@ -224,7 +241,8 @@
         window.dispatchEvent(new CustomEvent('tabchange',{detail:id}))
         window.scrollTo(0,0)
       }
-      document.addEventListener('DOMContentLoaded',()=>openTab(null,localStorage.getItem('currentTab')))
+      document.addEventListener('DOMContentLoaded',()=>openTab(null,
+        location.search.includes('certificate=') ? 'Explorer' : localStorage.getItem('currentTab')))
     </script>
     <script type="module" src="./studio.js"></script>
 </body>
