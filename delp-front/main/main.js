@@ -230,7 +230,13 @@ async function displayCourses() {
     tokenAmountInput.type = "number";
     tokenAmountInput.value = ethers.utils.formatEther(courseData.registrationBaseFee)
     tokenAmountInput.setAttribute('aria-label','Enrollment amount in DeLT')
-    enrollButton.disabled = !courseData.active
+    const status = Number(await contract.studentStatus(await signer.getAddress(), courseId))
+    function showEnrollment(value) {
+      enrollButton.textContent = ['Enroll in course', 'Enrolled', 'Passed', 'Certified'][value]
+      enrollButton.disabled = !courseData.active || value !== 0
+      tokenAmountInput.hidden = value !== 0
+    }
+    showEnrollment(status)
     tokenAmountInput.placeholder = "You can pay more than course fee for contributing in matching pool";
 
     enrollButton.addEventListener("click", async () => {
@@ -242,15 +248,17 @@ async function displayCourses() {
         }
         try {
           const parsedTokenAmount = ethers.utils.parseEther(tokenAmount)
-          // Approve the contract to spend tokens
-          const approvalTransaction = await delt_contract.approve(contractAddress, parsedTokenAmount);
-          // Wait for approval transaction to be mined
-          await approvalTransaction.wait();
+          // An earlier approval can still be valid after a failed enrollment.
+          const allowance = await delt_contract.allowance(await signer.getAddress(), contractAddress)
+          if (allowance.lt(parsedTokenAmount)) {
+            const approval = await delt_contract.approve(contractAddress, parsedTokenAmount)
+            await approval.wait()
+          }
           // Enroll in class
           const transactionResponse = await contract.enrollInCourse(courseId, parsedTokenAmount);
           await transactionResponse.wait();
           eventLog.textContent = 'Enrolled in course #' + courseId
-          enrollButton.disabled = true
+          showEnrollment(1)
         } catch (error) {
           alert(`Contract Error: ${error.data?.message || error.message}`)
           console.error(error);

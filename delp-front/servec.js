@@ -4,12 +4,19 @@ const { quizHandler } = require('./quiz-server')
 const { Contract, JsonRpcProvider } = require('../DeLP/node_modules/ethers')
 const { contractAddress, abi } = require('./constants.js')
 const provider = new JsonRpcProvider('http://127.0.0.1:8545', 31337, {staticNetwork:true})
-const quiz = quizHandler(new Contract(contractAddress, abi, provider))
+const { integrityAbi } = require('./main/integrity.js')
+const config = __dirname + '/../DeLP/.cache/quiz-integrity.json'
+const registry = fs.existsSync(config) ?
+  new Contract(JSON.parse(fs.readFileSync(config)).address, integrityAbi, provider) : null
+const quiz = quizHandler(new Contract(contractAddress, abi, provider), registry)
 const files = new Map([
   ['/main/main.html', 'text/html'],
   ['/main/studio.js', 'text/javascript'],
+  ['/main/certificate.js', 'text/javascript'],
+  ['/main/qrcode.mjs', 'text/javascript'],
   ['/main/main.js', 'text/javascript'],
   ['/main/quiz.js', 'text/javascript'],
+  ['/main/integrity.js', 'text/javascript'],
   ['/styles.css', 'text/css'],
   ['/constants.js', 'text/javascript'],
   ['/delt_constants.js', 'text/javascript'],

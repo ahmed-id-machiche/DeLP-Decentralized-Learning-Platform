@@ -1,4 +1,5 @@
 import { ethers } from '../ethers-5.6.esm.min.js'
+import { certificateLink, qrImage, checkCertificate } from './certificate.js'
 import { abi, contractAddress } from '../constants.js'
 import { delt_abi, delt_contractAddress } from '../delt_constants.js'
 
@@ -209,6 +210,43 @@ async function refresh(){
 }
 $('refresh').onclick=refresh
 window.addEventListener('tabchange',e=>{if(e.detail==='Explorer') refresh()})
+async function verifyLink(){
+  const result=$('certificateResult')
+  $('certificateCheck').hidden=false
+  $('recheck').disabled=true
+  result.textContent='Checking Hardhat Local…'
+  try {
+    const check=await checkCertificate(chain,window.location.href)
+    result.textContent=check.message
+    if(check.event) showCertificate(result,check.event)
+  } catch {
+    result.textContent='Verification unavailable. Check the local blockchain and retry.'
+  } finally { $('recheck').disabled=false }
+}
+$('recheck').onclick=verifyLink
+if(new URL(window.location.href).searchParams.has('certificate')) verifyLink()
+
+function showCertificate(parent,ev){
+  const row=add(parent,'article',null,'entry')
+  add(row,'h3','✓ Verified ownership · Course #'+ev.args.courseId)
+  add(row,'p','Owner '+ev.args.student)
+  add(row,'p','Token '+ev.args.tokenId)
+  add(row,'p','Issued in block '+ev.blockNumber+' · Transaction '+ev.transactionHash)
+  add(row,'p','Revocation status unavailable on this contract.')
+  const url=certificateLink(window.location.href,ev)
+  const details=add(row,'details')
+  add(details,'summary','Show verification QR code')
+  details.ontoggle=()=>{
+    if(!details.open || details.querySelector('img')) return
+    const img=add(details,'img')
+    img.alt='Verification QR code for token '+ev.args.tokenId
+    img.style.maxWidth='100%'
+    img.src=qrImage(url)
+  }
+  if(['localhost','127.0.0.1','[::1]'].includes(window.location.hostname))
+    add(details,'p','Local demo only. This link works on the computer running DeLP.')
+  add(row,'a','Open verification link').href=url
+}
 $('lookup').onsubmit=async event=>{
   event.preventDefault()
   const out=$('proof')
@@ -234,13 +272,7 @@ $('lookup').onsubmit=async event=>{
     }))
     out.textContent=format(balances[0])+' ETH · '+format(balances[1])+' DeLT · Block '+block
     if(!records.some(Boolean)) add(out,'p','No current certificates for '+shorten(address)+'.')
-    for(const ev of records.filter(Boolean)){
-      const row=add(out,'article',null,'entry')
-      add(row,'h3','✓ Verified · Course #'+ev.args.courseId)
-      add(row,'p','Owner '+address)
-      add(row,'p','Token '+ev.args.tokenId)
-      add(row,'p','Issued in block '+ev.blockNumber+' · Transaction '+ev.transactionHash)
-    }
+    for(const ev of records.filter(Boolean)) showCertificate(out,ev)
   } catch {out.textContent='Could not verify this wallet. Check the local blockchain and retry.'}
   finally {$('lookupButton').disabled=false}
 }

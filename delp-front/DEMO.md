@@ -35,8 +35,24 @@ In a second terminal from BlockChanie run the following on the fresh node. Deplo
 Set-Location DeLP
 .\node_modules\.bin\hardhat.cmd run scripts/deploy.js --network localhost
 .\node_modules\.bin\hardhat.cmd deploy --tags coursequiz --network localhost
+.\node_modules\.bin\hardhat.cmd run scripts/deploy-integrity.js --network localhost
 node ../delp-front/servec.js
 ```
+
+## Quiz submission receipts
+
+The deployment script records the local registry address in DeLP/.cache/quiz-integrity.json.
+Run it after deploying the course contract and before starting the web server.
+With the sample records loaded, publish a quiz for course 1 using Hardhat account 0.
+Switch to account 1, open course 1 in Quiz, sign the answers and confirm the transaction.
+Download the receipt before switching wallets or taking another quiz.
+To verify later, paste the JSON into **Private receipt** and select **Check receipt**.
+Change one answer from 0 to 1 or 2 to demonstrate a mismatch.
+
+Each receipt contains private answers and a random salt. Keep it private. The local grader
+receives these values and checks the on-chain digest before scoring. The proof establishes
+what the wallet recorded, not the grade or whether the server accepted the attempt.
+Restarting Hardhat loses the proof records. Practice mode never records a proof.
 
 ## Automated checks
 

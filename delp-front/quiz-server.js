@@ -1,4 +1,5 @@
-const { verifyMessage } = require('../DeLP/node_modules/ethers')
+const { verifyMessage, id:hash, randomBytes, hexlify } = require('../DeLP/node_modules/ethers')
+const { matches } = require('./main/integrity.js')
 const { message } = require('./main/quiz.js')
 
 const sample = [
@@ -25,12 +26,16 @@ function grade(rows, answers) {
   return { correct, total: rows.length, score: Math.round(score), passed: score >= 70 }
 }
 
-function quizHandler(contract) {
+function quizHandler(contract, registry) {
   const courses = new Map()
   async function handle({action, id, payload, signature}) {
     const questions = rows => rows.map(row => row.slice(0,4))
     if (action === 'practice') return {questions: questions(sample)}
     if (action === 'check') return grade(sample, payload)
+    if (action === 'registry') {
+      if (!registry) throw Error('Deploy QuizIntegrity and restart the quiz server.')
+      return {address:registry.target}
+    }
     if (!Number.isSafeInteger(id) || id < 0) throw Error('Invalid course ID.')
     const course = await contract.courses(id)
     if (!course.active) throw Error('Course missing or inactive. Check the course ID.')
@@ -39,6 +44,7 @@ function quizHandler(contract) {
     const quiz = courses.get(key)
     if (action === 'open') {
       return { key, creator: course.creator, questions: questions(quiz?.rows || sample),
+        registry:registry?.target, version:quiz?.version,
         defaults: quiz ? undefined : sample.map(row => row[4]), published: !!quiz, results: quiz ? [...quiz.results.values()] : [] }
     }
     const account = verifyMessage(message(key, action, payload), signature)
@@ -46,15 +52,19 @@ function quizHandler(contract) {
       if (account !== course.creator) throw Error('Only the course creator can publish.')
       if (quiz) throw Error('Quiz already published. Reopen it.')
       validate(payload)
-      courses.set(key, {rows:payload, results:new Map()})
+      courses.set(key, {rows:payload, version:hexlify(randomBytes(32)), results:new Map()})
       return {published:true}
     }
     if (action !== 'submit' || !quiz) throw Error('Reopen the quiz first.')
     if (Number(await contract.studentStatus(account,id)) !== 1)
       throw Error('Only currently enrolled students can submit.')
-    const result = grade(quiz.rows,payload)
+    if (!registry) throw Error('Deploy QuizIntegrity and restart the quiz server.')
+    if (payload?.student !== account || payload.courseId !== id || payload.registry !== registry.target ||
+        payload.version !== quiz.version || !await matches(registry,payload,hash))
+      throw Error('No matching submission proof. Reopen the quiz and try again.')
+    const result = grade(quiz.rows,payload.answers)
     if (!quiz.results.has(account) || result.correct > quiz.results.get(account).correct)
-      quiz.results.set(account,{account,...result})
+      quiz.results.set(account,{account,...result,attempt:payload.attempt})
     return result
   }
   return async (req,res) => {
