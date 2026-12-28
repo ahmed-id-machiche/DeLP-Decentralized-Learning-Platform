@@ -3,8 +3,45 @@ const {ethers}=require('../../DeLP/node_modules/ethers')
 const {abi,contractAddress}=require('../constants.js')
 const {delt_abi,delt_contractAddress}=require('../delt_constants.js')
 const assert=require('node:assert/strict')
+const http=require('node:http')
+const {quizHandler}=require('../quiz-server.js')
+const {message}=require('../main/quiz.js')
+const {proofText,integrityAbi}=require('../main/integrity.js')
 
-async function populate(provider){
+// Without a running web server, grade on a private one with a throwaway signer key.
+async function localServer(provider,courses,teacher){
+  const {abi,bytecode}=require('../../DeLP/artifacts/contracts/QuizIntegrity.sol/QuizIntegrity.json')
+  const registry=await new ethers.ContractFactory(abi,bytecode,teacher).deploy(contractAddress)
+  await registry.waitForDeployment()
+  const signer=ethers.Wallet.createRandom()
+  await (await courses.setQuizSigner(signer.address)).wait()
+  const server=http.createServer(quizHandler(courses.connect(provider),registry,signer))
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  return {url:'http://127.0.0.1:'+server.address().port+'/quiz',close:()=>{server.close();server.closeAllConnections()}}
+}
+
+// Publish, take and record a real quiz the same way the website does.
+async function passQuiz(url,courses,teacher,learner,id){
+  const post=async (action,payload,signature)=>{
+    const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action,id,payload,signature})})
+    const data=await response.json()
+    if(!response.ok) throw Error(data.error)
+    return data
+  }
+  const draft=await post('open')
+  const signed=async (who,action,payload)=>post(action,payload,await who.signMessage(message(draft.key,action,payload)))
+  await signed(teacher,'publish',draft.questions.map((row,i)=>[...row,draft.defaults[i]]))
+  const {version,registry}=await post('open')
+  const random=()=>ethers.hexlify(ethers.randomBytes(32))
+  const proof={student:learner.address,courseId:id,registry,version,attempt:random(),salt:random(),answers:draft.defaults}
+  await (await new ethers.Contract(registry,integrityAbi,learner).record(id,proof.attempt,ethers.id(proofText(proof)))).wait()
+  assert.equal((await signed(learner,'submit',proof)).passed,true)
+  const {result,signature}=await post('claim',learner.address)
+  await (await courses.connect(learner).recordQuizResult(result,signature)).wait()
+}
+
+async function populate(provider,quizUrl){
   assert.equal((await provider.getNetwork()).chainId,31337n)
   assert.match(await provider.send('web3_clientVersion',[]),/HardhatNetwork/)
   const teacher=await provider.getSigner(0)
@@ -21,11 +58,13 @@ async function populate(provider){
   await mine(token.connect(learner).approve(contractAddress,unit*4n))
   await mine(courses.connect(learner).enrollInCourse(0,unit*2n))
   await mine(courses.connect(learner).enrollInCourse(1,unit*2n))
+  const server=quizUrl ? {url:quizUrl,close(){}} : await localServer(provider,courses,teacher)
+  try { await passQuiz(server.url,courses,teacher,learner,0) } finally { server.close() }
   await mine(courses.updatePassedCourses(0,learner.address))
   await mine(courses.issueCertificate(0,learner.address))
   return learner.address
 }
 module.exports=populate
-if(require.main===module) populate(new ethers.JsonRpcProvider('http://127.0.0.1:8545'))
+if(require.main===module) populate(new ethers.JsonRpcProvider('http://127.0.0.1:8545'),'http://127.0.0.1:8080/quiz')
   .then(address=>console.log('Verify this demonstration learner in Explorer:',address))
   .catch(error=>{console.error(error);process.exitCode=1})
