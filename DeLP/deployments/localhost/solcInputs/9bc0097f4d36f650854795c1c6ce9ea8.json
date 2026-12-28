@@ -1,0 +1,36 @@
+{
+  "language": "Solidity",
+  "sources": {
+    "contracts/CourseQuiz.sol": {
+      "content": "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.0;\n\n/**\n * @title CourseQuiz\n * @dev On-chain quiz storage and grading per course.\n */\ncontract CourseQuiz {\n    struct Question {\n        string prompt;\n        string[4] options;\n        uint8 correctOption;\n    }\n\n    struct Quiz {\n        address creator;\n        bool published;\n        uint8 passPercentage;\n        Question[] questions;\n    }\n\n    mapping(uint256 => Quiz) private quizzes;\n    mapping(uint256 => mapping(address => uint8)) public bestScore;\n    mapping(uint256 => mapping(address => bool)) public passedQuiz;\n\n    event QuizPublished(uint256 indexed courseId, address indexed creator, uint256 questionCount);\n    event QuizSubmitted(uint256 indexed courseId, address indexed student, uint8 score, bool passed);\n\n    /**\n     * @dev Publish or update a quiz for a course.\n     */\n    function publishQuiz(\n        uint256 courseId,\n        string[] calldata prompts,\n        string[4][] calldata options,\n        uint8[] calldata correctOptions,\n        uint8 passPercentage\n    ) external {\n        require(prompts.length > 0, \"Quiz must have at least 1 question\");\n        require(prompts.length == options.length && prompts.length == correctOptions.length, \"Mismatched arrays\");\n        require(passPercentage > 0 && passPercentage <= 100, \"Invalid pass percentage\");\n\n        Quiz storage q = quizzes[courseId];\n        if (q.published) {\n            require(q.creator == msg.sender, \"Only quiz creator can update\");\n            delete q.questions;\n        } else {\n            q.creator = msg.sender;\n            q.published = true;\n        }\n        q.passPercentage = passPercentage;\n\n        for (uint256 i = 0; i < prompts.length; i++) {\n            require(correctOptions[i] < 4, \"Invalid correct option index\");\n            q.questions.push(Question({\n                prompt: prompts[i],\n                options: options[i],\n                correctOption: correctOptions[i]\n            }));\n        }\n\n        emit QuizPublished(courseId, msg.sender, prompts.length);\n    }\n\n    /**\n     * @dev Submit answers for a course quiz and record best score on-chain.\n     */\n    function submitQuiz(uint256 courseId, uint8[] calldata answers) external returns (uint8 score, bool passed) {\n        Quiz storage q = quizzes[courseId];\n        require(q.published, \"Quiz not published\");\n        require(answers.length == q.questions.length, \"Answer count mismatch\");\n\n        uint256 correct = 0;\n        for (uint256 i = 0; i < answers.length; i++) {\n            if (answers[i] == q.questions[i].correctOption) {\n                correct++;\n            }\n        }\n\n        score = uint8((correct * 100) / q.questions.length);\n        passed = score >= q.passPercentage;\n\n        if (score > bestScore[courseId][msg.sender]) {\n            bestScore[courseId][msg.sender] = score;\n        }\n        if (passed) {\n            passedQuiz[courseId][msg.sender] = true;\n        }\n\n        emit QuizSubmitted(courseId, msg.sender, score, passed);\n    }\n\n    /**\n     * @dev Get quiz metadata for a course.\n     */\n    function getQuizInfo(uint256 courseId) external view returns (address creator, bool published, uint8 passPercentage, uint256 questionCount) {\n        Quiz storage q = quizzes[courseId];\n        return (q.creator, q.published, q.passPercentage, q.questions.length);\n    }\n\n    /**\n     * @dev Get a question's prompt and options (without exposing correctOption).\n     */\n    function getQuestion(uint256 courseId, uint256 index) external view returns (string memory prompt, string[4] memory options) {\n        Quiz storage q = quizzes[courseId];\n        require(index < q.questions.length, \"Invalid question index\");\n        Question storage item = q.questions[index];\n        return (item.prompt, item.options);\n    }\n}\n"
+    }
+  },
+  "settings": {
+    "evmVersion": "paris",
+    "optimizer": {
+      "enabled": false,
+      "runs": 200
+    },
+    "outputSelection": {
+      "*": {
+        "*": [
+          "abi",
+          "evm.bytecode",
+          "evm.deployedBytecode",
+          "evm.methodIdentifiers",
+          "metadata",
+          "devdoc",
+          "userdoc",
+          "storageLayout",
+          "evm.gasEstimates"
+        ],
+        "": [
+          "ast"
+        ]
+      }
+    },
+    "metadata": {
+      "useLiteralContent": true
+    }
+  }
+}

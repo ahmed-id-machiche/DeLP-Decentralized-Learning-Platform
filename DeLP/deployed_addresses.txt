@@ -1,0 +1,3 @@
+Sepolia Testnet Ethereum
+DeLT (ERC20 Token) Contract Address: 0xC70b1fC8b3818b014D785835D9e0E728866A7bA0
+CourseManagement Contract Address: 0x1FeC84474F3d717B0D3Abdc0A7D35336Ec0A496f 

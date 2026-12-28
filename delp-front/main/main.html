@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="../styles.css">
+    <title>DeLP | Learning platform</title>
+</head>
+
+<script src="./main.js" type="module"></script>
+
+<body>
+    
+    <aside>
+      <strong class="logo"><svg width="34" height="36" viewBox="0 0 34 36" fill="#ff8757"><path d="M1 8L17 0L33 8L17 16Z M1 13L17 21L33 13V19L17 27L1 19Z M1 24L17 32L33 24V29L17 37L1 29Z"/></svg>DeLP</strong>
+      <nav class="tabs" aria-label="Main menu"></nav>
+      <small class="network">● &nbsp; Hardhat Local<br> &nbsp; &nbsp; Chain 31337</small>
+    </aside>
+    <main>
+    <header>
+      <h1 id="pageTitle">Learning hub</h1>
+      <span id="walletStatus" role="status"></span>
+      <select hidden id="walletAddress" aria-label="Active DeLP wallet"></select>
+      <button id="connectButton">Connect Wallet</button>
+    </header>
+    <div id="Home" class="tabcontent">
+      <section class="hero">
+        <div><small>BLOCKCHAIN FOUNDATIONS</small><h2>Learn by doing.</h2>
+        <p>Explore wallets, contracts and funding in nine short lessons. No wallet needed.</p>
+        <button id="resume">Start learning →</button></div>
+        <div class="progress"><small>Your progress</small><h2 id="count"></h2>
+        <progress max="9" id="meter" aria-label="Lessons complete"></progress>
+        <div class="row"><span>Lessons complete</span><b id="xp"></b></div></div>
+      </section>
+      <div class="row tools"><h2>Learning tracks</h2>
+      <input type="search" id="search" placeholder="Search lessons…" aria-label="Search lessons">
+      <select id="scope" aria-label="Filter tracks"><option value="all">All tracks</option><option value="saved">Saved</option><option value="open">Unfinished</option></select></div>
+      <div id="grid"></div>
+      <section class="row summary"><div><h3>My achievements</h3><p id="badges"></p><p id="history"></p></div>
+      <button id="download" class="secondary">↓ Export study notes</button></section>
+      <p>Practice progress, scores and notes stay in this browser. Only course creators can approve a pass for a blockchain certificate.</p>
+      <dialog id="reader" aria-label="Interactive lesson"></dialog>
+    </div>
+    <div id="Explorer" class="tabcontent">
+      <div class="row"><h2>Network overview</h2><span id="chainStatus" role="status"></span><button id="refresh">Refresh</button></div>
+      <section id="stats"></section>
+      <section><h2>Verify a learner</h2>
+      <p>Check test balances and current certificate ownership on Hardhat Local.</p>
+      <form id="lookup" class="row"><input required id="holder" placeholder="Wallet address · 0x…" aria-label="Wallet address"><button id="lookupButton">Verify wallet</button></form>
+      <div id="proof" role="status"></div></section>
+      <section><h2>Course catalog</h2><input type="search" id="courseFilter" placeholder="Search by course, creator or fee…" aria-label="Find a course">
+      <div id="publicCourses"></div></section>
+    </div>
+    <div id="Quiz" class="tabcontent">
+        <section>
+            <h2>Course quiz</h2>
+            <div class="quizTools">
+                <label>Course ID <input type="number" id="quizId" min="0" value="0" required></label>
+                <button id="quizOpen">Open course quiz</button>
+                <button id="practice" class="secondary">Practice without wallet</button>
+            </div>
+            <p id="quizNotice" role="status"></p>
+            <div id="quizBody"></div>
+        </section>
+    </div>
+
+    
+
+    <div id="Owner" class="tabcontent">
+        <h3>Owner Functions</h3>
+        <button id="withdrawFundsButton">Withdraw Funds</button>
+        <button id="updateMatchingFundsButton">Update Matching Funds</button>
+        <button id="toggleWithdrawFundsButton">Toggle Withdrawal</button>
+        <button id="resetContributionsButton">Reset Contributions</button>
+        <br>
+        <br>
+        <!-- <div id="eventLog">Event Log:</div> -->
+    </div>
+
+    <div id="CourseCreator" class="tabcontent">
+        <h3>Publish a course</h3>
+        <p>The title and description are saved in this browser. The content hash, fee and certificate metadata are public on the local chain.</p>
+        <form id="addCourseForm">
+            <label for="title">Title:</label>
+            <input type="text" id="title" placeholder="Smart Contract Development">
+
+            <label for="description">Description:</label>
+            <input type="text" id="description" placeholder="Solidity and Ethereum Blockchain...">
+
+            <label for="contentHash">IPFS hash of your course content:</label>
+            <input type="text" id="contentHash" placeholder="ipfs">
+
+            <label for="registrationFee">Registration base fee (DeLT):</label>
+            <input type="number" id="registrationFee" placeholder="1 DeLT" min="1">
+
+            <label for="certificateMetadata">Certificate metadata:</label>
+            <input type="text" id="certificateMetadata" placeholder="Metadata">
+
+        </form>
+        <button id="addCourseButton">Add Course</button>
+
+        <div>
+            <h3>Manage your courses here:</h3>
+            <button id="myAddedCoursesButton">My added courses</button>
+            <div id="myAddedCourses">
+                <!-- This div will contain the list of added courses 
+                Can: 
+                Update course content
+                Toggle course status (active)-->
+            </div>
+        </div>
+
+        <div>
+            <h3>Manage students here:</h3>
+            <label for="studentAddress">Student address:</label>
+            <input type="text" id="studentAddress" placeholder="0x...">
+            <br>
+            <label for="courseId">Course ID:</label>
+            <input type="number" id="courseId" min="0">
+            <br>
+            <button id="showStatusButton"> Show student status</button>
+            <button id="updatePassedButton">Mark course as passed</button>
+            <button id="issueCertificateButton"> Issue certificate</button>
+            <div id="studentStatusResult"></div>
+        </div>
+        <br>
+        <!-- <div id="eventLog">Event Log:</div> -->
+    </div>
+
+    <div id="Student" class="tabcontent">
+        <!-- Student-related content -->
+
+        <button id="showCoursesButton">List of courses</button>
+
+        <div id="courseList">
+            <!-- This div will contain the list of courses -->
+        </div>
+        <br><br><br>
+        <button id="myEnrolledCoursesButton">My enrolled courses</button>
+
+        <div id="myCourses">
+            <!-- This div will contain the list of enrolled courses -->
+        </div>
+
+        <br>
+        <button id="myCertificatesButton">My certificates</button>
+
+        <div id="myCertificates">
+            <!-- This div will contain the list of certificates -->
+        </div>
+        <br>
+        <!-- <div id="eventLog">Event Log:</div> -->
+
+    </div>
+
+
+    <div id="FundingsPage" class="tabcontent">
+        <section><small>Interactive example · no transactions</small><h2>Matching simulator</h2>
+<p>Split 100 DeLT between two projects with equal base fees. Move the sliders to see how squaring contribution counts changes each share.</p>
+<label>Project A<input type="range" min="1" max="20" value="3" id="supportA"></label>
+<label>Project B<input type="range" min="1" max="20" value="1" id="supportB"></label>
+<progress id="split" max="1" aria-label="Project A share"></progress><p id="allocation"></p></section><h2>Manage funding</h2>
+        <label for="tokenAmount">Increase matching pool (DeLT):</label>
+        <input type="number" id="tokenAmount" placeholder="1 DeLT" min="1">
+        <button id="addToPoolButton">Add to pool</button>
+        <br>
+        <br>
+
+        <button id="withdrawalEnabledButton">Withdrawal Enabled</button>
+        <button id="withdrawalDeadlineButton">Withdrawal Deadline</button>
+        <button id="pendingWithdrawalsButton">Pending Withdrawals</button>
+        <br>
+        <h3 id="withdrawalEnabledStatus">Withdrawal Enabled: </h3>
+        <h3 id="withdrawalDeadlineStatus">Withdrawal Deadline: </h3>
+        <h3 id="pendingWithdrawalsStatus">Pending Withdrawals: </h3>
+
+
+        <br>
+        <!-- Input field for project ID -->
+        <label for="projectId">Project ID:</label>
+        <input type="number" min="0" id="projectId" placeholder="Enter project ID to show or withdraw matching fund">
+
+        <button id="showMatchingFundButton">Show Matching Fund</button>
+        <div id=matchingFundAmount></div>
+        <br>
+        <button id="withdrawMatchingFundButton">Withdraw Matching Fund</button>
+        <br>
+        <br>
+        <button id="showPoolButton">Matching pool balance</button>
+        <br>
+
+        <!-- <div id="eventLog">Event Log:</div> -->
+    </div>
+
+    <div id="eventLog" role="status"></div>
+    </main>
+    <script>
+      const pages = {Home:'Learning hub',Explorer:'Explorer',Student:'Student',Quiz:'Quiz',CourseCreator:'Creator',FundingsPage:'Funding',Owner:'Owner'}
+      const icons = [
+        'M3 10L12 3L21 10V21H15V14H9V21H3Z',
+        'M20 11A9 9 0 1 1 2 11A9 9 0 1 1 20 11M18 18L22 22M6 12H9L11 7L13 14L15 11H17',
+        'M2 6Q7 4 12 7Q17 4 22 6V20Q17 18 12 21Q7 18 2 20ZM12 7V21',
+        'M8 5H4V22H20V5H16M8 3H16V7H8ZM8 14L11 17L16 11',
+        'M4 16L17 3L21 7L8 20L3 21ZM14 6L18 10',
+        'M3 20V13H7V20ZM10 20V8H14V20ZM17 20V3H21V20Z',
+        'M12 2L21 6V11Q21 18 12 22Q3 18 3 11V6ZM8 12L11 15L16 9'
+      ]
+      Object.entries(pages).forEach(([id,name],i)=>{
+        const button=document.createElement('button')
+        button.className='tablinks'
+        button.dataset.tab=id
+        button.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.8" aria-hidden="true"><path d="'+icons[i]+'"/></svg>'+name
+        button.onclick=()=>openTab(null,id)
+        document.querySelector('nav').append(button)
+      })
+      function openTab(evt,id) {
+        if(!Object.hasOwn(pages,id)) id='Home'
+        for(const page of document.querySelectorAll('.tabcontent')) page.hidden=page.id!==id
+        for(const b of document.querySelectorAll('.tablinks')) b.classList.toggle('active',b.dataset.tab===id)
+        document.getElementById('pageTitle').textContent=pages[id]
+        localStorage.setItem('currentTab',id)
+        window.dispatchEvent(new CustomEvent('tabchange',{detail:id}))
+        window.scrollTo(0,0)
+      }
+      document.addEventListener('DOMContentLoaded',()=>openTab(null,localStorage.getItem('currentTab')))
+    </script>
+    <script type="module" src="./studio.js"></script>
+</body>
+</html>
