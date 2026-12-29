@@ -8,7 +8,7 @@ Open http://127.0.0.1:8080 and select **Learning hub**.
 2. Open **Quiz** and choose **Practice without wallet**. Submit the four answers and return to **Learning hub** to show the latest score. The last five scores, bookmarks, XP, notes and creator titles and descriptions use browser storage shared by people using that browser profile.
 3. Open **Funding**. Start with three contributions versus one. The equal-fee weights are 9 and 1, giving a 90/10 split. Move both sliders to three and explain the 50/50 result. This illustration makes no transactions. The contract uses integer arithmetic and can also handle unequal base amounts.
 4. Open **Explorer** and refresh. Search for a course or enter a learner address. Explain why a past issuance event alone is insufficient. The verifier checks transfers and current token ownership so a burned certificate no longer verifies. Issued counts are historical.
-5. For a wallet demonstration use **Creator** to publish a course, **Student** to enroll from a different wallet with test ETH and DeLT, then **Quiz** to publish a quiz as the creator and pass it as the student. The student selects **Record result on-chain**. Only then can **Creator** mark the learner passed and issue a certificate. Check the result in **Explorer**. Local lesson badges do not grant blockchain credentials.
+5. For a wallet demonstration use **Creator** to publish a course, **Student** to enroll from a different wallet with test ETH and DeLT, then **Quiz** to publish a quiz as the creator and pass it as the student. The student selects **Record result on-chain**. Only then can **Creator** mark the learner passed and select **Issue certificate**, which sends an offer. The student accepts it in **Student**. Check the result in **Explorer**. Local lesson badges do not grant blockchain credentials.
 
 ## Optional sample records
 
@@ -18,7 +18,7 @@ With the servers running and an empty Hardhat catalog, run this from BlockChanie
 node delp-front/test/demo.cjs
 ```
 
-The script publishes a quiz for course 0 on the web server, passes it as the learner and records the signed result before the course is marked as passed. This writes three sample course records, two enrollments, a 1 DeLT donation, one quiz proof, one quiz result and one certificate on the local chain using Hardhat accounts 0 and 1. It prints the learner address to paste into Explorer. These records use placeholder content hashes. The script refuses a nonempty catalog. Restarting the local chain loses all chain data, including test balances. Restarting the web server clears in-memory course quizzes and their server-side results.
+The script publishes a quiz for course 0 on the web server, passes it as the learner and records the signed result before the course is marked as passed. This writes three sample course records, two enrollments, a 1 DeLT donation, one quiz proof, one quiz result and one certificate offer that the learner accepts on the local chain using Hardhat accounts 0 and 1. It prints the learner address to paste into Explorer. These records use placeholder content hashes. The script refuses a nonempty catalog. Restarting the local chain loses all chain data, including test balances. Restarting the web server clears in-memory course quizzes and their server-side results.
 
 ## Restart after closing the servers
 
@@ -58,6 +58,15 @@ scripts/deploy.js also authorizes the address of the key in DeLP/.env as the qui
 4. The creator can now use **Mark course as passed**. Without a recorded result, both the website and the contract refuse.
 
 The server remains trusted for grading, and the contract owner chooses the signer. If the page is closed before step 2, open the course quiz again to find the button. Restarting the web server clears unrecorded results, so the student must retake the quiz. Recorded results stay on-chain.
+
+## Certificate consent
+
+1. After a recorded quiz and **Mark course as passed**, the creator selects **Issue certificate**. This sends an offer and creates no token.
+2. The student opens **Student** and selects **Accept** or **Decline** under **Certificates waiting for your answer**.
+3. Accepting creates the certificate once and sets the status to Certified. Declining creates nothing, and the creator can send a new offer.
+4. **Creator** lists each offer as Pending, Accepted or Declined under **Certificate offers**.
+
+**Get certificate** in the course list accepts a pending offer too. It cannot create a certificate without one or after a refusal. The student cannot undo an acceptance.
 
 ## Quiz submission receipts
 

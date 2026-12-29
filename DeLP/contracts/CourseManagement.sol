@@ -18,6 +18,9 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
     mapping(uint256 => Course) public courses;
     mapping(address => mapping(uint256 => Status)) public studentStatus;
 
+    // Certificate offers are tracked apart from the student status
+    mapping(address => mapping(uint256 => Offer)) public certificateOffers;
+
     // Quiz results are graded off-chain and accepted only when signed by this address
     address public quizSigner;
     mapping(address => mapping(uint256 => bool)) public quizPassed;
@@ -38,6 +41,13 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
         address indexed student,
         uint256 indexed courseId
     );
+    event CertificateOffered(uint256 indexed courseId, address indexed student);
+    event CertificateAccepted(
+        uint256 indexed courseId,
+        address indexed student,
+        uint256 indexed tokenId
+    );
+    event CertificateDeclined(uint256 indexed courseId, address indexed student);
     event CoursePassed(uint256 indexed courseId, address indexed student);
     event QuizSignerUpdated(address indexed signer);
     event QuizPassed(
@@ -82,6 +92,14 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
         ENROLLED,
         PASSED,
         CERTIFIED
+    }
+
+    // An enum to represent the student's answer to a certificate offer
+    enum Offer {
+        NONE,
+        PENDING,
+        ACCEPTED,
+        DECLINED
     }
 
     /**
@@ -281,31 +299,10 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
     }
 
     /**
-     * @dev Function for a student to retrieve a certificate for a passed course.
-     * @param courseId The ID of the course for which the certificate is requested.
-     */
-    // Indicates that the student logically signs the certificate issuance
-    function getCertificate(uint256 courseId) external {
-        require(courseId < _courseIdCounter, "Invalid Course ID");
-        require(
-            studentStatus[msg.sender][courseId] == Status.PASSED,
-            "Student status must be passed"
-        );
-        // Issue certificate
-        uint256 tokenId = uint256(
-            keccak256(abi.encodePacked(msg.sender, courseId, block.timestamp))
-        );
-        string memory metadata = courses[courseId].certificateMetadata;
-        bool mintSuccess = mint(msg.sender, tokenId, metadata);
-        require(mintSuccess, "Token mint failed");
-        studentStatus[msg.sender][courseId] = Status.CERTIFIED;
-        emit CertificateIssued(tokenId, msg.sender, courseId);
-    }
-
-    /**
-     * @dev Function to issue a certificate for a passed course that only course creator can call.
-     * @param courseId The ID of the course for which the certificate is issued.
-     * @param student The address of the student to issue the certificate to.
+     * @dev Function to offer a certificate for a passed course that only course creator can call.
+     * No token exists until the student accepts. A declined offer can be made again.
+     * @param courseId The ID of the course for which the certificate is offered.
+     * @param student The address of the student to offer the certificate to.
      */
     function issueCertificate(uint256 courseId, address student)
         external
@@ -315,14 +312,63 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
             studentStatus[student][courseId] == Status.PASSED,
             "Student status must be passed"
         );
-        uint256 tokenId = uint256(
-            keccak256(abi.encodePacked(student, courseId, block.timestamp))
+        require(
+            certificateOffers[student][courseId] != Offer.PENDING,
+            "Certificate offer already pending"
         );
-        string memory metadata = courses[courseId].certificateMetadata;
-        bool mintSuccess = mint(student, tokenId, metadata);
+        certificateOffers[student][courseId] = Offer.PENDING;
+        emit CertificateOffered(courseId, student);
+    }
+
+    /**
+     * @dev Function for a student to accept a pending certificate offer.
+     * @param courseId The ID of the course for which the certificate was offered.
+     */
+    function acceptCertificate(uint256 courseId) external {
+        _acceptCertificate(courseId);
+    }
+
+    /**
+     * @dev Same as acceptCertificate. It needs a pending offer too, so it cannot bypass a refusal.
+     * @param courseId The ID of the course for which the certificate is requested.
+     */
+    function getCertificate(uint256 courseId) external {
+        _acceptCertificate(courseId);
+    }
+
+    /**
+     * @dev Function for a student to decline a pending certificate offer.
+     * @param courseId The ID of the course for which the certificate was offered.
+     */
+    function declineCertificate(uint256 courseId) external {
+        require(
+            certificateOffers[msg.sender][courseId] == Offer.PENDING,
+            "No pending certificate offer"
+        );
+        certificateOffers[msg.sender][courseId] = Offer.DECLINED;
+        emit CertificateDeclined(courseId, msg.sender);
+    }
+
+    // The only place where a certificate is minted. The caller is always the student.
+    function _acceptCertificate(uint256 courseId) private {
+        require(
+            studentStatus[msg.sender][courseId] == Status.PASSED,
+            "Student status must be passed"
+        );
+        require(
+            certificateOffers[msg.sender][courseId] == Offer.PENDING,
+            "No pending certificate offer"
+        );
+        // Update the state before minting, because minting calls the receiver when it is a contract
+        certificateOffers[msg.sender][courseId] = Offer.ACCEPTED;
+        studentStatus[msg.sender][courseId] = Status.CERTIFIED;
+        uint256 tokenId = uint256(
+            keccak256(abi.encodePacked(msg.sender, courseId, block.timestamp))
+        );
+        bool mintSuccess = mint(msg.sender, tokenId, courses[courseId].certificateMetadata);
         require(mintSuccess, "Token mint failed");
-        studentStatus[student][courseId] = Status.CERTIFIED;
-        emit CertificateIssued(tokenId, student, courseId);
+        emit CertificateAccepted(courseId, msg.sender, tokenId);
+        emit CertificateIssued(tokenId, msg.sender, courseId);
     }
 
     function getCoursesCount() public view returns (uint256) {
