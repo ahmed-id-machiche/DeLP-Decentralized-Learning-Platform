@@ -200,7 +200,7 @@ export function setupQuiz(getContract) {
             add(box,'p','Pass recorded on-chain')
             byId('studentAddress').value = result.account
             byId('courseId').value = id
-            notice.textContent = 'Pass confirmed. The Course Creator tab is ready to issue the certificate.'
+            notice.textContent = 'Pass confirmed. The Creator tab is ready to offer the certificate.'
           })
         }
         return

@@ -54,7 +54,8 @@ describe('Mandatory quiz result', function () {
     await expect(course.connect(student).updatePassedCourses(0, student.address)).to.be.revertedWith('Invalid course creator')
     await course.connect(teacher).updatePassedCourses(0, student.address)
     expect(await status()).to.equal(2)
-    await expect(course.connect(teacher).issueCertificate(0, student.address)).to.emit(course, 'CertificateIssued')
+    await expect(course.connect(teacher).issueCertificate(0, student.address)).to.emit(course, 'CertificateOffered')
+    await expect(course.connect(student).acceptCertificate(0)).to.emit(course, 'CertificateIssued')
     expect(await status()).to.equal(3)
   })
 

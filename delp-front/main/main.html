@@ -141,6 +141,15 @@
             <button id="updatePassedButton">Mark course as passed</button>
             <button id="issueCertificateButton"> Issue certificate</button>
             <div id="studentStatusResult"></div>
+            <p>Issue certificate sends an offer. The certificate is created only when the student accepts it.</p>
+        </div>
+
+        <div>
+            <h3>Certificate offers</h3>
+            <button id="sentOffersButton">Refresh offers</button>
+            <div id="sentOffers">
+                <!-- This div will contain the offers sent for the creator's courses -->
+            </div>
         </div>
         <br>
         <!-- <div id="eventLog">Event Log:</div> -->
@@ -149,6 +158,12 @@
     <div id="Student" class="tabcontent">
         <!-- Student-related content -->
 
+        <h3>Certificates waiting for your answer</h3>
+        <button id="pendingOffersButton">Refresh offers</button>
+        <div id="pendingOffers">
+            <!-- This div will contain the certificate offers to accept or decline -->
+        </div>
+        <br>
         <button id="showCoursesButton">List of courses</button>
 
         <div id="courseList">

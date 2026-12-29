@@ -62,6 +62,7 @@ async function populate(provider,quizUrl){
   try { await passQuiz(server.url,courses,teacher,learner,0) } finally { server.close() }
   await mine(courses.updatePassedCourses(0,learner.address))
   await mine(courses.issueCertificate(0,learner.address))
+  await mine(courses.connect(learner).acceptCertificate(0))
   return learner.address
 }
 module.exports=populate

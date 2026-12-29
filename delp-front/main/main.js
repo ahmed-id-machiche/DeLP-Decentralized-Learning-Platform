@@ -33,7 +33,7 @@ const resetQuiz = setupQuiz(() => {
 })
 function clearResults() {
   resetQuiz()
-  for (const id of ["courseList", "myCertificates", "myCourses", "eventLog"])
+  for (const id of ["courseList", "myCertificates", "myCourses", "pendingOffers", "sentOffers", "eventLog"])
     document.getElementById(id)?.replaceChildren()
 }
 function resetWallet() {
@@ -47,6 +47,7 @@ function resetWallet() {
 addresses.onchange = () => {
   revision++
   clearResults()
+  refreshOffers()
 }
 async function syncWallet() {
   resetWallet()
@@ -63,6 +64,7 @@ async function syncWallet() {
     addresses.hidden = false
     walletStatus.textContent = "Hardhat Local (31337)"
     connectButton.textContent = "Switch account"
+    refreshOffers()
   } catch (error) {
     if (current === revision) walletStatus.textContent = error.message
   }
@@ -271,10 +273,19 @@ async function displayCourses() {
 
     getCertificateButton.addEventListener("click", async () => {
       try {
+        const offer = await contract.certificateOffers(await signer.getAddress(), courseId)
+        if (offer !== 1) {
+          eventLog.textContent = offer === 2 ? 'You already accepted this certificate.' :
+            offer === 3 ? 'You declined this certificate. Ask your teacher for a new offer.' :
+            'Your teacher has not offered this certificate yet.'
+          return
+        }
         const transactionResponse = await contract.getCertificate(courseId);
         await transactionResponse.wait();
 
-        eventLog.textContent = 'Certificate issued for course #' + courseId
+        eventLog.textContent = 'Certificate accepted and issued for course #' + courseId
+        showEnrollment(3)
+        refreshOffers()
       } catch (error) {
         alert(`Contract Error: ${error.data?.message || error.message}`)
         console.error(error);
@@ -728,6 +739,103 @@ async function showMyCertificates() {
 // Attach a click event listener to the "myCertificatesButton"
 document.getElementById("myCertificatesButton").addEventListener("click", showMyCertificates);
 
+const offerLabels = ["No offer", "Pending", "Accepted", "Declined"]
+
+function offersContract() {
+  return new ethers.Contract(contractAddress, abi, localProvider().getSigner(addresses.value))
+}
+
+function offerRow(lines) {
+  const row = document.createElement("div")
+  row.className = "entry"
+  for (const line of lines) {
+    const p = document.createElement("p")
+    p.textContent = line
+    row.append(p)
+  }
+  return row
+}
+
+// Student page: offers that wait for an answer from the connected account.
+async function showPendingOffers() {
+  const container = document.getElementById("pendingOffers")
+  const current = revision
+  try {
+    const contract = offersContract()
+    const student = addresses.value
+    const rows = []
+    const count = Number(await contract.getCoursesCount())
+    for (let courseId = 0; courseId < count; courseId++) {
+      if (await contract.certificateOffers(student, courseId) !== 1) continue
+      const course = await contract.courses(courseId)
+      const row = offerRow(["Course #" + courseId + " · " + course.certificateMetadata, "Offered by " + course.creator])
+      const buttons = [["Accept", "acceptCertificate"], ["Decline", "declineCertificate"]].map(([label, method]) => {
+        const button = document.createElement("button")
+        button.textContent = label
+        if (label === "Decline") button.className = "secondary"
+        button.onclick = async () => {
+          buttons.forEach(b => b.disabled = true)
+          try {
+            const transaction = await contract[method](courseId)
+            await transaction.wait()
+            if (current !== revision) return
+            eventLog.textContent = label === "Accept" ? "Certificate accepted and issued for course #" + courseId :
+              "Certificate declined for course #" + courseId + ". No certificate was created."
+            showPendingOffers()
+          } catch (error) {
+            console.error(error)
+            buttons.forEach(b => b.disabled = false)
+            if (current === revision) eventLog.textContent = error.code === 4001 ?
+              "Cancelled in the wallet. The offer is still pending." : "Offer not updated: " + (error.reason || error.message)
+          }
+        }
+        return button
+      })
+      row.append(...buttons)
+      rows.push(row)
+    }
+    if (current === revision) container.replaceChildren(...(rows.length ? rows : [offerRow(["No certificate is waiting for your answer."])]))
+  } catch (error) {
+    console.error(error)
+    if (current === revision) container.textContent = "Could not read the certificate offers. Check your wallet and the local blockchain."
+  }
+}
+
+// Creator page: latest answer for every student who received an offer.
+async function showSentOffers() {
+  const container = document.getElementById("sentOffers")
+  const current = revision
+  try {
+    const contract = offersContract()
+    const creator = addresses.value
+    const seen = new Set()
+    const rows = []
+    for (const { args } of await contract.queryFilter(contract.filters.CertificateOffered(), 0)) {
+      const key = args.courseId + "/" + args.student
+      if (seen.has(key)) continue
+      seen.add(key)
+      if ((await contract.courses(args.courseId)).creator !== creator) continue
+      const offer = await contract.certificateOffers(args.student, args.courseId)
+      rows.push(offerRow(["Course #" + args.courseId + " · " + offerLabels[offer], "Student " + args.student]))
+    }
+    if (current === revision) container.replaceChildren(...(rows.length ? rows : [offerRow(["No certificate offers sent yet."])]))
+  } catch (error) {
+    console.error(error)
+    if (current === revision) container.textContent = "Could not read the certificate offers. Check your wallet and the local blockchain."
+  }
+}
+
+document.getElementById("pendingOffersButton").onclick = showPendingOffers
+document.getElementById("sentOffersButton").onclick = showSentOffers
+
+// Load the offers of the open page once a wallet is connected.
+function refreshOffers() {
+  if (!addresses.value) return
+  if (!document.getElementById("Student").hidden) showPendingOffers()
+  if (!document.getElementById("CourseCreator").hidden) showSentOffers()
+}
+window.addEventListener("tabchange", refreshOffers)
+
 async function showStudentStatus() {
   if (typeof window.ethereum !== "undefined") {
     const provider = localProvider();
@@ -757,7 +865,9 @@ async function showStudentStatus() {
 
       // Display the student status in the web page
       // const eventLog = document.getElementById("eventLog");
-      const statusText = `Student address: ${studentAddress}, Course ID: ${courseId}, Status: ` + status;
+      const offer = await contract.certificateOffers(studentAddress, courseId)
+      const statusText = `Student address: ${studentAddress}, Course ID: ${courseId}, Status: ` + status +
+        ", Certificate offer: " + offerLabels[offer];
       eventLog.textContent = statusText;
       document.getElementById("studentStatusResult").textContent = statusText;
       console.log("Student status retrieved successfully.");
@@ -837,7 +947,18 @@ async function issueCertificate() {
     const studentAddress = studentAddressInput.value;
 
     try {
-      // Call the contract's issueCertificate function
+      // The contract enforces these rules too. Checking first gives a clear message without a transaction.
+      const status = Number(await contract.studentStatus(studentAddress, courseId))
+      const offer = await contract.certificateOffers(studentAddress, courseId)
+      const reason = status === 3 ? "This student already accepted the certificate." :
+        status !== 2 ? "Mark the course as passed for this student first." :
+        offer === 1 ? "An offer is already waiting for this student's answer." : ""
+      if (reason) {
+        document.getElementById("eventLog").textContent = reason
+        alert(reason)
+        return
+      }
+      // This only sends an offer. The student creates the certificate by accepting it.
       const transactionResponse = await contract.issueCertificate(courseId, studentAddress);
 
       // Wait for the transaction to be mined
@@ -845,12 +966,12 @@ async function issueCertificate() {
 
       // Display the event in the web page
       const eventLog = document.getElementById("eventLog");
-      eventLog.textContent = `Event Log: CertificateIssued - Course ID: ${courseId}, Student: ${studentAddress}`;
-      console.log("Certificate issued successfully.");
+      eventLog.textContent = `Certificate offer sent - Course ID: ${courseId}, Student: ${studentAddress}. Waiting for the student to accept.`;
+      showSentOffers()
     } catch (error) {
       alert(error.data?.message || error.message)
       console.error(error);
-      alert('Failed to issue the certificate.');
+      alert('Failed to offer the certificate.');
     }
   } else {
     console.log('Please install MetaMask');
