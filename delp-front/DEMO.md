@@ -18,7 +18,7 @@ With the servers running and an empty Hardhat catalog, run this from BlockChanie
 node delp-front/test/demo.cjs
 ```
 
-The script publishes quizzes for courses 0 and 2 on the web server, passes them as the learner and records the signed results before the courses are marked as passed. This writes three sample course records, three enrollments, a 1 DeLT donation, two quiz proofs, two quiz results and two certificate offers that the learner accepts. The certificate for course 0 stays valid. The one for course 2 is revoked. Everything is on the local chain using Hardhat accounts 0 and 1. It prints the learner address to paste into Explorer. These records use placeholder content hashes. The script refuses a nonempty catalog. Restarting the local chain loses all chain data, including test balances. Restarting the web server clears in-memory course quizzes and their server-side results.
+The script publishes quizzes for courses 0 and 2 on the web server, passes them as the learner and records the signed results before the courses are marked as passed. This writes four sample course records, three enrollments, a 1 DeLT donation, two quiz proofs, two quiz results and two certificate offers that the learner accepts. The certificate for course 0 stays valid. The one for course 2 is revoked. Course 1 requires course 0, which the learner completed before enrolling. Course 3 requires courses 0 and 2, so **List of courses** in **Student** shows the learner one Completed and one Missing prerequisite. Everything is on the local chain using Hardhat accounts 0 and 1. It prints the learner address to paste into Explorer. These records use placeholder content hashes. The script refuses a nonempty catalog. Restarting the local chain loses all chain data, including test balances. Restarting the web server clears in-memory course quizzes and their server-side results.
 
 ## Restart after closing the servers
 
@@ -58,6 +58,13 @@ scripts/deploy.js also authorizes the address of the key in DeLP/.env as the qui
 4. The creator can now use **Mark course as passed**. Without a recorded result, both the website and the contract refuse.
 
 The server remains trusted for grading, and the contract owner chooses the signer. If the page is closed before step 2, open the course quiz again to find the button. Restarting the web server clears unrecorded results, so the student must retake the quiz. Recorded results stay on-chain.
+
+## Course prerequisites
+
+1. In **Creator**, select **My added courses**, open **Edit prerequisites** under a course and choose up to 5 earlier courses. Only the course creator can change them. The first course cannot have any.
+2. In **Student**, **List of courses** marks each prerequisite Completed or Missing. A missing one blocks **Enroll in course** before MetaMask opens. The contract refuses too, before any payment.
+3. A prerequisite counts when the student is Passed or Certified. If its certificate was revoked, it counts again only after the student accepts a new one.
+4. Changing prerequisites does not affect students who are already enrolled.
 
 ## Certificate consent
 
