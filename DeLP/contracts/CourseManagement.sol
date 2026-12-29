@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
+import "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import "./SoulBoundCertificate.sol";
 import "./QuadraticFunding.sol";
 
@@ -8,13 +10,23 @@ import "./QuadraticFunding.sol";
  * @title CourseManagement
  * @dev A contract for managing courses, enrollment, and certificates.
  */
-contract CourseManagement is QuadraticFunding, SoulBoundCertificate {
+contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
     // Counter for generating unique course IDs
     uint256 private _courseIdCounter;
 
     // Mapping of course IDs to courses
     mapping(uint256 => Course) public courses;
     mapping(address => mapping(uint256 => Status)) public studentStatus;
+
+    // Quiz results are graded off-chain and accepted only when signed by this address
+    address public quizSigner;
+    mapping(address => mapping(uint256 => bool)) public quizPassed;
+    mapping(address => mapping(uint256 => mapping(bytes32 => bool))) public usedAttempts;
+
+    uint256 public constant PASSING_SCORE = 70;
+    bytes32 private constant QUIZ_RESULT_TYPEHASH = keccak256(
+        "QuizResult(address student,uint256 courseId,bytes32 version,bytes32 attempt,uint256 score,uint256 expiration)"
+    );
 
     // Events
     event CourseAdded(uint256 indexed courseId, address indexed creator);
@@ -27,6 +39,14 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate {
         uint256 indexed courseId
     );
     event CoursePassed(uint256 indexed courseId, address indexed student);
+    event QuizSignerUpdated(address indexed signer);
+    event QuizPassed(
+        uint256 indexed courseId,
+        address indexed student,
+        bytes32 indexed attempt,
+        bytes32 version,
+        uint256 score
+    );
 
     // Modifiers
     modifier onlyCourseCreator(uint256 courseId) {
@@ -46,6 +66,16 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate {
         bool active; // Indicates if the course is active
     }
 
+    // A graded quiz attempt. Version and attempt are the ones used by QuizIntegrity receipts
+    struct QuizResult {
+        address student;
+        uint256 courseId;
+        bytes32 version;
+        bytes32 attempt;
+        uint256 score; // Percentage from 0 to 100
+        uint256 expiration; // Last valid block timestamp
+    }
+
     // An enum to represent the student status related to each course
     enum Status {
         NULL,
@@ -58,7 +88,7 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate {
      * @dev Constructor for the CourseManagement contract.
      * @param _delToken Address of the DeLT token contract.
      */
-    constructor(address _delToken) QuadraticFunding(_delToken) {
+    constructor(address _delToken) QuadraticFunding(_delToken) EIP712("DeLP Quiz", "1") {
         // The constructor initializes the QuadraticFunding contract with the address of the DeLT token contract.
     }
 
@@ -182,7 +212,57 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate {
     }
 
     /**
-     * @dev Function to mark a course as passed by a student.
+     * @dev Set the address whose signature is accepted on quiz results.
+     * @param signer The address of the grading server key.
+     */
+    function setQuizSigner(address signer) external onlyOwner {
+        require(signer != address(0), "Invalid quiz signer");
+        quizSigner = signer;
+        emit QuizSignerUpdated(signer);
+    }
+
+    /**
+     * @dev Function for a student to record a passed quiz signed by the quiz signer.
+     * @param result The graded attempt. Any changed field invalidates the signature.
+     * @param signature The EIP-712 signature, bound to this chain and contract.
+     */
+    function recordQuizResult(QuizResult calldata result, bytes calldata signature) external {
+        require(result.student == msg.sender, "Result belongs to another student");
+        require(
+            studentStatus[msg.sender][result.courseId] == Status.ENROLLED,
+            "Student status must be enrolled"
+        );
+        require(block.timestamp <= result.expiration, "Quiz result expired");
+        require(
+            result.score >= PASSING_SCORE && result.score <= 100,
+            "Score must be between 70 and 100"
+        );
+        require(
+            !usedAttempts[msg.sender][result.courseId][result.attempt],
+            "Quiz attempt already used"
+        );
+        bytes32 digest = _hashTypedDataV4(
+            keccak256(
+                abi.encode(
+                    QUIZ_RESULT_TYPEHASH,
+                    result.student,
+                    result.courseId,
+                    result.version,
+                    result.attempt,
+                    result.score,
+                    result.expiration
+                )
+            )
+        );
+        require(ECDSA.recover(digest, signature) == quizSigner, "Invalid quiz signature");
+
+        usedAttempts[msg.sender][result.courseId][result.attempt] = true;
+        quizPassed[msg.sender][result.courseId] = true;
+        emit QuizPassed(result.courseId, msg.sender, result.attempt, result.version, result.score);
+    }
+
+    /**
+     * @dev Function to mark a course as passed by a student who has recorded a passed quiz.
      * @param courseId The ID of the course to mark as passed.
      * @param student The address of the student.
      */
@@ -194,6 +274,7 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate {
             studentStatus[student][courseId] == Status.ENROLLED,
             "Student status must be enrolled"
         );
+        require(quizPassed[student][courseId], "Student has not passed the quiz");
         // Indicates that the course creator logically signs the certificate issuance
         studentStatus[student][courseId] = Status.PASSED;
         emit CoursePassed(courseId, student);

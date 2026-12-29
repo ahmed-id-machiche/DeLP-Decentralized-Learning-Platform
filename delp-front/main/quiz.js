@@ -100,6 +100,25 @@ export function setupQuiz(getContract) {
         if (!valid()) throw Error('Wallet changed.')
         return api(action,id,payload,signature)
       }
+      const recordedText = '✓ Quiz result recorded on-chain. Your teacher can now mark the course as passed.'
+      function claimBox() {
+        const box = add(body,'fieldset')
+        const state = add(box,'p','Not recorded on-chain yet. Your teacher cannot mark you as passed until you record this result.')
+        const button = add(box,'button','Record result on-chain')
+        button.onclick = () => run(async () => {
+          const {result,signature} = await api('claim',id,account)
+          if (!valid()) return
+          notice.textContent = 'Confirm the quiz result transaction in MetaMask.'
+          const tx = await contract.recordQuizResult(result,signature)
+          if (valid()) notice.textContent = 'Waiting for confirmation…'
+          await tx.wait()
+          if (!valid()) return
+          button.remove()
+          state.textContent = recordedText
+          state.className = 'pass'
+          notice.textContent = 'Course #' + id + ' | Result recorded on-chain'
+        })
+      }
       const teacher = !practice && data.creator === account
       notice.textContent = practice ? 'Practice only. Your score will not be saved.' :
         'Course #' + id + ' | ' + (teacher ? 'Course creator' : 'Student') + ' | Results saved until the server stops.'
@@ -152,7 +171,7 @@ export function setupQuiz(getContract) {
       }
       if (teacher) {
         add(body,'h3','Quiz published | ' + data.questions.length + ' questions')
-        add(body,'p','Best score per student. Click Open course quiz to refresh. A score of 70% qualifies for approval.')
+        add(body,'p','Best score per student. Click Open course quiz to refresh. A score of 70% qualifies for approval once the student records it on-chain.')
         if (!data.results.length) add(body,'p','Waiting for the first submission.')
         for (const result of data.results) {
           const box = add(body,'fieldset')
@@ -163,6 +182,12 @@ export function setupQuiz(getContract) {
           if (!valid()) return
           if (status !== 1) {
             add(box,'p',status === 3 ? 'Certified' : status === 2 ? 'Pass recorded on-chain' : 'Not enrolled')
+            continue
+          }
+          const recorded = await contract.quizPassed(result.account,id)
+          if (!valid()) return
+          if (!recorded) {
+            add(box,'p','Waiting for the student to record this result on-chain.')
             continue
           }
           const approve = add(box,'button','Record pass on-chain')
@@ -181,12 +206,19 @@ export function setupQuiz(getContract) {
         return
       }
       if (!practice) {
-        if (!data.published) return add(body,'p','The teacher has not published this quiz yet.')
         const status = Number(await contract.studentStatus(account,id))
+        const recorded = await contract.quizPassed(account,id)
         if (!valid()) return
+        if (status === 1 && recorded) return add(body,'p',recordedText,'pass')
+        if (!data.published) return add(body,'p','The teacher has not published this quiz yet.')
         if (status !== 1) return add(body,'p',status ? 'You already passed this course.' : 'Enroll in this course in the Student tab first.')
         const best = data.results.find(r => r.account === account)
         if (best) add(body,'p','Best score: ' + best.score + '%')
+        if (best?.passed) {
+          claimBox()
+          add(body,'button','Retake quiz','secondary').onclick = take
+          return
+        }
       }
       function take() {
         body.replaceChildren()
@@ -241,7 +273,8 @@ export function setupQuiz(getContract) {
             notice.textContent = practice ? 'Practice result' : 'Course #' + id + ' | Submission received'
             add(body,'h2',result.score + '% | ' + (result.passed ? 'Quiz passed' : 'Try again'),result.passed ? 'pass' : '')
             add(body,'p',result.correct + ' of ' + result.total + ' correct. ' +
-              (result.passed && !practice ? 'Your teacher can now record your pass on-chain.' : 'You need 70% to pass.'))
+              (result.passed && !practice ? 'Record this result on-chain to finish.' : 'You need 70% to pass.'))
+            if (result.passed && !practice) claimBox()
             add(body,'button','Retake quiz').onclick = () => open(practice)
             if (!practice) add(body,'p','Proof recorded. Download your private receipt below.')
           })

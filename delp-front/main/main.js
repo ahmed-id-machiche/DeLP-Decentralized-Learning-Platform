@@ -790,6 +790,14 @@ async function updatePassedCourse() {
     const studentAddress = studentAddressInput.value;
 
     try {
+      // The contract enforces this too. Checking first gives a clear message without a transaction.
+      if (Number(await contract.studentStatus(studentAddress, courseId)) === 1 &&
+          !await contract.quizPassed(studentAddress, courseId)) {
+        const reason = "This student has not passed the quiz yet. They must score at least 70% and record the result on-chain first."
+        document.getElementById("eventLog").textContent = reason
+        alert(reason)
+        return
+      }
       // Call the contract's updatePassedCourses function
       const transactionResponse = await contract.updatePassedCourses(courseId, studentAddress);
 

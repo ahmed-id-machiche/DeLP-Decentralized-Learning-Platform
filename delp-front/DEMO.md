@@ -8,7 +8,7 @@ Open http://127.0.0.1:8080 and select **Learning hub**.
 2. Open **Quiz** and choose **Practice without wallet**. Submit the four answers and return to **Learning hub** to show the latest score. The last five scores, bookmarks, XP, notes and creator titles and descriptions use browser storage shared by people using that browser profile.
 3. Open **Funding**. Start with three contributions versus one. The equal-fee weights are 9 and 1, giving a 90/10 split. Move both sliders to three and explain the 50/50 result. This illustration makes no transactions. The contract uses integer arithmetic and can also handle unequal base amounts.
 4. Open **Explorer** and refresh. Search for a course or enter a learner address. Explain why a past issuance event alone is insufficient. The verifier checks transfers and current token ownership so a burned certificate no longer verifies. Issued counts are historical.
-5. For a wallet demonstration use **Creator** to publish a course, **Student** to enroll from a different wallet with test ETH and DeLT, then **Creator** to mark the learner passed and issue a certificate. Check the result in **Explorer**. Local lesson badges do not grant blockchain credentials.
+5. For a wallet demonstration use **Creator** to publish a course, **Student** to enroll from a different wallet with test ETH and DeLT, then **Quiz** to publish a quiz as the creator and pass it as the student. The student selects **Record result on-chain**. Only then can **Creator** mark the learner passed and issue a certificate. Check the result in **Explorer**. Local lesson badges do not grant blockchain credentials.
 
 ## Optional sample records
 
@@ -18,9 +18,18 @@ With the servers running and an empty Hardhat catalog, run this from BlockChanie
 node delp-front/test/demo.cjs
 ```
 
-This writes three sample course records, two enrollments, a 1 DeLT donation and one certificate on the local chain using Hardhat accounts 0 and 1. It prints the learner address to paste into Explorer. These records use placeholder content hashes. The script refuses a nonempty catalog. Restarting the local chain loses all chain data, including test balances. Restarting the web server clears in-memory course quizzes and their server-side results.
+The script publishes a quiz for course 0 on the web server, passes it as the learner and records the signed result before the course is marked as passed. This writes three sample course records, two enrollments, a 1 DeLT donation, one quiz proof, one quiz result and one certificate on the local chain using Hardhat accounts 0 and 1. It prints the learner address to paste into Explorer. These records use placeholder content hashes. The script refuses a nonempty catalog. Restarting the local chain loses all chain data, including test balances. Restarting the web server clears in-memory course quizzes and their server-side results.
 
 ## Restart after closing the servers
+
+The first time only, create the test key that signs quiz results. From BlockChanie run
+
+```powershell
+Set-Location DeLP
+if (!(Test-Path .env)) { node -e "require('node:fs').writeFileSync('.env','QUIZ_SIGNER_PRIVATE_KEY='+require('ethers').Wallet.createRandom().privateKey)" }
+```
+
+Git ignores DeLP/.env. Never share it. DeLP/.env.example lists the setting without a value.
 
 Use Node 24 with the existing DeLP dependencies. From BlockChanie in the first terminal run
 
@@ -38,6 +47,17 @@ Set-Location DeLP
 .\node_modules\.bin\hardhat.cmd run scripts/deploy-integrity.js --network localhost
 node ../delp-front/servec.js
 ```
+
+scripts/deploy.js also authorizes the address of the key in DeLP/.env as the quiz signer. The web server signs with the same key. After changing the key, restart the chain and repeat every step above.
+
+## Mandatory quiz results
+
+1. The student submits answers. The server checks the QuizIntegrity proof and calculates the score.
+2. For a score of at least 70%, the student selects **Record result on-chain** and confirms in MetaMask. The server signs the student, course, quiz version, attempt, score and a 15 minute expiration with EIP-712.
+3. CourseManagement checks the signature and records the pass. It refuses a changed, expired or reused result, a score below 70 and results of another student or course.
+4. The creator can now use **Mark course as passed**. Without a recorded result, both the website and the contract refuse.
+
+The server remains trusted for grading, and the contract owner chooses the signer. If the page is closed before step 2, open the course quiz again to find the button. Restarting the web server clears unrecorded results, so the student must retake the quiz. Recorded results stay on-chain.
 
 ## Quiz submission receipts
 
@@ -62,4 +82,12 @@ With both services running, execute from BlockChanie in PowerShell. The test rea
 npm.cmd install --prefix "$env:TEMP\delp-dom-tests" --ignore-scripts jsdom@26
 $env:NODE_PATH="$env:TEMP\delp-dom-tests\node_modules"
 node delp-front/test/studio.cjs
+```
+
+The contract and certificate tests need no running service.
+
+```powershell
+Set-Location DeLP
+.\node_modules\.bin\hardhat.cmd test
+node --test ../delp-front/test/certificate.cjs
 ```

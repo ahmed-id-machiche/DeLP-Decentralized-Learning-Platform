@@ -12,7 +12,8 @@ describe('DeLP quiz', function () {
     const course = await ethers.deployContract('CourseManagement',[await token.getAddress()])
     await course.addCourse('ipfs',1,'certificate')
     const registry = await ethers.deployContract('QuizIntegrity',[course.target])
-    const server = http.createServer(quizHandler(course.connect(ethers.provider),registry))
+    const signer = ethers.Wallet.createRandom()
+    const server = http.createServer(quizHandler(course.connect(ethers.provider),registry,signer))
     await new Promise(resolve => server.listen(0,'127.0.0.1',resolve))
     try {
       let key
@@ -54,6 +55,7 @@ describe('DeLP quiz', function () {
         assert.match((await submit(changed)).error,/proof/)
       }
       assert.equal((await submit(first)).passed,false)
+      assert.match((await request('claim',student.address)).error,/No passed quiz/)
       const retry = make([1,0,2,0])
       await record(retry)
       assert.equal((await submit(retry)).score,75)
@@ -63,6 +65,15 @@ describe('DeLP quiz', function () {
       const results = (await request('open')).results
       assert.equal(results.length,1)
       assert.equal(results[0].score,100)
+      await assert.rejects(course.updatePassedCourses(0,student.address),/has not passed the quiz/)
+      assert.match((await request('claim',student.address)).error,/not the authorized quiz signer/)
+      await course.setQuizSigner(signer.address)
+      assert.match((await request('claim',teacher.address)).error,/No passed quiz/)
+      const {result,signature} = await request('claim',student.address)
+      assert.equal(result.version,version)
+      assert.equal(result.attempt,final.attempt)
+      assert.equal(result.score,100)
+      await course.connect(student).recordQuizResult(result,signature)
       await course.updatePassedCourses(0,results[0].account)
       assert.equal(await course.studentStatus(student.address,0),2n)
     } finally {

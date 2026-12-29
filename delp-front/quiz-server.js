@@ -26,7 +26,20 @@ function grade(rows, answers) {
   return { correct, total: rows.length, score: Math.round(score), passed: score >= 70 }
 }
 
-function quizHandler(contract, registry) {
+// Must match QUIZ_RESULT_TYPEHASH in CourseManagement.sol.
+const quizResultTypes = {QuizResult:[
+  {name:'student',type:'address'}, {name:'courseId',type:'uint256'},
+  {name:'version',type:'bytes32'}, {name:'attempt',type:'bytes32'},
+  {name:'score',type:'uint256'}, {name:'expiration',type:'uint256'}
+]}
+
+async function signResult(signer, contract, result) {
+  const {chainId} = await contract.runner.provider.getNetwork()
+  return signer.signTypedData({name:'DeLP Quiz',version:'1',chainId,verifyingContract:contract.target},
+    quizResultTypes, result)
+}
+
+function quizHandler(contract, registry, signer) {
   const courses = new Map()
   async function handle({action, id, payload, signature}) {
     const questions = rows => rows.map(row => row.slice(0,4))
@@ -46,6 +59,19 @@ function quizHandler(contract, registry) {
       return { key, creator: course.creator, questions: questions(quiz?.rows || sample),
         registry:registry?.target, version:quiz?.version,
         defaults: quiz ? undefined : sample.map(row => row[4]), published: !!quiz, results: quiz ? [...quiz.results.values()] : [] }
+    }
+    if (action === 'claim') {
+      // Stored results already passed the QuizIntegrity check and were graded here.
+      // Only the named student can use the signature, so this needs no wallet message.
+      const best = quiz?.results.get(payload)
+      if (!best?.passed) throw Error('No passed quiz for this student.')
+      if (!signer) throw Error('Set QUIZ_SIGNER_PRIVATE_KEY in DeLP/.env and restart the quiz server.')
+      if (await contract.quizSigner() !== signer.address)
+        throw Error('This server is not the authorized quiz signer. Redeploy the contracts with the same DeLP/.env.')
+      const {timestamp} = await contract.runner.getBlock('latest')
+      const result = {student:payload, courseId:id, version:quiz.version, attempt:best.attempt, score:best.score,
+        expiration:Math.max(timestamp,Math.floor(Date.now()/1000)) + 900}
+      return {result, signature:await signResult(signer,contract,result)}
     }
     const account = verifyMessage(message(key, action, payload), signature)
     if (action === 'publish') {
@@ -86,5 +112,5 @@ function quizHandler(contract, registry) {
     }
   }
 }
-module.exports = {quizHandler}
+module.exports = {quizHandler, signResult}
 
