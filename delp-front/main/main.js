@@ -1,5 +1,6 @@
 import { ethers } from "../ethers-5.6.esm.min.js"
 import { setupQuiz } from "./quiz.js"
+import { certificateStatus, revocationReasons } from "./certificate.js"
 import { abi, contractAddress } from "../constants.js"
 import { delt_abi, delt_contractAddress } from "../delt_constants.js"
 
@@ -33,7 +34,7 @@ const resetQuiz = setupQuiz(() => {
 })
 function clearResults() {
   resetQuiz()
-  for (const id of ["courseList", "myCertificates", "myCourses", "pendingOffers", "sentOffers", "eventLog"])
+  for (const id of ["courseList", "myCertificates", "myCourses", "pendingOffers", "sentOffers", "issuedCertificates", "eventLog"])
     document.getElementById(id)?.replaceChildren()
 }
 function resetWallet() {
@@ -722,6 +723,11 @@ async function showMyCertificates() {
 
           const certificateItem = document.createElement('li');
           certificateItem.textContent = `Token ID: ${tokenId}, Metadata: ${tokenMetadata}`;
+          const { state, text } = await certificateStatus(contract, tokenId)
+          const status = document.createElement('p')
+          status.textContent = text
+          status.className = state === 'Valid' ? 'pass' : 'revoked'
+          certificateItem.append(status)
           certificatesList.appendChild(certificateItem);
         }
 
@@ -739,7 +745,8 @@ async function showMyCertificates() {
 // Attach a click event listener to the "myCertificatesButton"
 document.getElementById("myCertificatesButton").addEventListener("click", showMyCertificates);
 
-const offerLabels = ["No offer", "Pending", "Accepted", "Declined"]
+// The last label is for a revoked certificate without a new offer.
+const offerLabels = ["No offer", "Pending", "Accepted", "Declined", "Certificate revoked, no new offer"]
 
 function offersContract() {
   return new ethers.Contract(contractAddress, abi, localProvider().getSigner(addresses.value))
@@ -816,7 +823,7 @@ async function showSentOffers() {
       seen.add(key)
       if ((await contract.courses(args.courseId)).creator !== creator) continue
       const offer = await contract.certificateOffers(args.student, args.courseId)
-      rows.push(offerRow(["Course #" + args.courseId + " · " + offerLabels[offer], "Student " + args.student]))
+      rows.push(offerRow(["Course #" + args.courseId + " · " + offerLabels[offer || 4], "Student " + args.student]))
     }
     if (current === revision) container.replaceChildren(...(rows.length ? rows : [offerRow(["No certificate offers sent yet."])]))
   } catch (error) {
@@ -825,14 +832,68 @@ async function showSentOffers() {
   }
 }
 
+// Creator page: every certificate issued for the connected creator's courses.
+async function showIssuedCertificates() {
+  const container = document.getElementById("issuedCertificates")
+  const current = revision
+  try {
+    const contract = offersContract()
+    const creator = addresses.value
+    const rows = []
+    for (const { args } of await contract.queryFilter(contract.filters.CertificateIssued(), 0)) {
+      if ((await contract.courses(args.courseId)).creator !== creator) continue
+      const { state, text } = await certificateStatus(contract, args.tokenId)
+      const row = offerRow(["Course #" + args.courseId + " · Student " + args.student, "Token " + args.tokenId, text])
+      row.lastChild.className = state === "Valid" ? "pass" : "revoked"
+      if (state !== "Revoked") row.append(...revokeControls(contract, args, current))
+      rows.push(row)
+    }
+    if (current === revision) container.replaceChildren(...(rows.length ? rows : [offerRow(["No certificates issued yet."])]))
+  } catch (error) {
+    console.error(error)
+    if (current === revision) container.textContent = "Could not read the certificates. Check your wallet and the local blockchain."
+  }
+}
+
+function revokeControls(contract, args, current) {
+  const select = document.createElement("select")
+  select.setAttribute("aria-label", "Revocation reason")
+  select.add(new Option("Choose a reason", ""))
+  revocationReasons.forEach((reason, i) => { if (i) select.add(new Option(reason, i)) })
+  const button = document.createElement("button")
+  button.textContent = "Revoke"
+  button.onclick = async () => {
+    if (!select.value) return eventLog.textContent = "Choose a revocation reason first."
+    const reason = revocationReasons[select.value]
+    if (!confirm(`Revoke the certificate for course #${args.courseId} of ${args.student}?\nReason: ${reason}\nThis cannot be undone.`)) return
+    button.disabled = select.disabled = true
+    try {
+      const transaction = await contract.revokeCertificate(args.tokenId, select.value)
+      await transaction.wait()
+      if (current !== revision) return
+      eventLog.textContent = "Certificate revoked for course #" + args.courseId + ". Reason: " + reason + ". You can send a new offer."
+      refreshOffers()
+    } catch (error) {
+      console.error(error)
+      button.disabled = select.disabled = false
+      if (current === revision) eventLog.textContent = error.code === 4001 ?
+        "Cancelled in the wallet. The certificate is still valid." : "Certificate not revoked: " + (error.reason || error.message)
+    }
+  }
+  return [select, button]
+}
+
 document.getElementById("pendingOffersButton").onclick = showPendingOffers
-document.getElementById("sentOffersButton").onclick = showSentOffers
+document.getElementById("sentOffersButton").onclick = refreshOffers
 
 // Load the offers of the open page once a wallet is connected.
 function refreshOffers() {
   if (!addresses.value) return
   if (!document.getElementById("Student").hidden) showPendingOffers()
-  if (!document.getElementById("CourseCreator").hidden) showSentOffers()
+  if (!document.getElementById("CourseCreator").hidden) {
+    showSentOffers()
+    showIssuedCertificates()
+  }
 }
 window.addEventListener("tabchange", refreshOffers)
 
