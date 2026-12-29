@@ -1,5 +1,5 @@
 import { ethers } from '../ethers-5.6.esm.min.js'
-import { certificateLink, qrImage, checkCertificate } from './certificate.js'
+import { certificateLink, qrImage, checkCertificate, certificateStatus } from './certificate.js'
 import { abi, contractAddress } from '../constants.js'
 import { delt_abi, delt_contractAddress } from '../delt_constants.js'
 
@@ -218,7 +218,7 @@ async function verifyLink(){
   try {
     const check=await checkCertificate(chain,window.location.href)
     result.textContent=check.message
-    if(check.event) showCertificate(result,check.event)
+    if(check.event) showCertificate(result,check.event,check.status)
   } catch {
     result.textContent='Verification unavailable. Check the local blockchain and retry.'
   } finally { $('recheck').disabled=false }
@@ -226,13 +226,14 @@ async function verifyLink(){
 $('recheck').onclick=verifyLink
 if(new URL(window.location.href).searchParams.has('certificate')) verifyLink()
 
-function showCertificate(parent,ev){
+function showCertificate(parent,ev,status){
   const row=add(parent,'article',null,'entry')
-  add(row,'h3','✓ Verified ownership · Course #'+ev.args.courseId)
-  add(row,'p','Owner '+ev.args.student)
+  const valid=status.state==='Valid'
+  add(row,'h3',(valid?'✓ Valid · Verified ownership':'✕ '+status.state)+' · Course #'+ev.args.courseId)
+  add(row,'p',status.text,valid?'pass':'revoked')
+  add(row,'p',(status.burned?'Issued to ':'Owner ')+ev.args.student)
   add(row,'p','Token '+ev.args.tokenId)
   add(row,'p','Issued in block '+ev.blockNumber+' · Transaction '+ev.transactionHash)
-  add(row,'p','Revocation status unavailable on this contract.')
   const url=certificateLink(window.location.href,ev)
   const details=add(row,'details')
   add(details,'summary','Show verification QR code')
@@ -263,16 +264,16 @@ $('lookup').onsubmit=async event=>{
     const balances=await Promise.all([rpc.getBalance(address,block),token.balanceOf(address,{blockTag:block})])
     const records=await Promise.all(logs.map(async ev=>{
       const id=ev.args.tokenId
-      const transfers=await chain.queryFilter(chain.filters.Transfer(null,null,id),ev.blockNumber,block)
-      const latest=transfers.at(-1)
-      if(!latest || latest.args.to===ethers.constants.AddressZero) return null
+      const status=await certificateStatus(chain,id,block)
+      if(status.state==='Burned') return null
+      if(status.burned) return {ev,status}
       const owner=await chain.ownerOf(id,{blockTag:block})
       if(owner.toLowerCase()!==address.toLowerCase()) return null
-      return ev
+      return {ev,status}
     }))
     out.textContent=format(balances[0])+' ETH · '+format(balances[1])+' DeLT · Block '+block
-    if(!records.some(Boolean)) add(out,'p','No current certificates for '+shorten(address)+'.')
-    for(const ev of records.filter(Boolean)) showCertificate(out,ev)
+    if(!records.some(r=>r?.status.state==='Valid')) add(out,'p','No current certificates for '+shorten(address)+'.')
+    for(const {ev,status} of records.filter(Boolean)) showCertificate(out,ev,status)
   } catch {out.textContent='Could not verify this wallet. Check the local blockchain and retry.'}
   finally {$('lookupButton').disabled=false}
 }

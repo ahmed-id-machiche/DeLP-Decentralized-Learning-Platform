@@ -54,15 +54,23 @@ async function populate(provider,quizUrl){
   for(const [i,title] of ['Wallet essentials','Smart contracts','Quadratic funding'].entries()){
     await mine(courses.addCourse('demo-only-'+i,unit*BigInt(i+1),title))
   }
-  await mine(token.transfer(learner.address,unit*4n))
-  await mine(token.connect(learner).approve(contractAddress,unit*4n))
+  await mine(token.transfer(learner.address,unit*7n))
+  await mine(token.connect(learner).approve(contractAddress,unit*7n))
   await mine(courses.connect(learner).enrollInCourse(0,unit*2n))
   await mine(courses.connect(learner).enrollInCourse(1,unit*2n))
+  await mine(courses.connect(learner).enrollInCourse(2,unit*3n))
   const server=quizUrl ? {url:quizUrl,close(){}} : await localServer(provider,courses,teacher)
-  try { await passQuiz(server.url,courses,teacher,learner,0) } finally { server.close() }
-  await mine(courses.updatePassedCourses(0,learner.address))
-  await mine(courses.issueCertificate(0,learner.address))
-  await mine(courses.connect(learner).acceptCertificate(0))
+  try {
+    // Course 0 keeps a valid certificate. The one for course 2 is revoked below.
+    for(const id of [0,2]){
+      await passQuiz(server.url,courses,teacher,learner,id)
+      await mine(courses.updatePassedCourses(id,learner.address))
+      await mine(courses.issueCertificate(id,learner.address))
+      await mine(courses.connect(learner).acceptCertificate(id))
+    }
+  } finally { server.close() }
+  const tokens=await courses.getAddressToCertificates(learner.address)
+  await mine(courses.revokeCertificate(tokens[1],2)) // Incorrect certificate details
   return learner.address
 }
 module.exports=populate

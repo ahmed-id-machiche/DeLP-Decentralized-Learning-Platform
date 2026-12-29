@@ -20,6 +20,8 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
 
     // Certificate offers are tracked apart from the student status
     mapping(address => mapping(uint256 => Offer)) public certificateOffers;
+    // Kept for every certificate ever issued, even after a revocation or a burn
+    mapping(uint256 => CertificateRecord) public certificateRecords;
 
     // Quiz results are graded off-chain and accepted only when signed by this address
     address public quizSigner;
@@ -48,6 +50,13 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
         uint256 indexed tokenId
     );
     event CertificateDeclined(uint256 indexed courseId, address indexed student);
+    event CertificateRevoked(
+        uint256 indexed tokenId,
+        uint256 indexed courseId,
+        address indexed student,
+        RevocationReason reason,
+        uint256 date
+    );
     event CoursePassed(uint256 indexed courseId, address indexed student);
     event QuizSignerUpdated(address indexed signer);
     event QuizPassed(
@@ -100,6 +109,23 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
         PENDING,
         ACCEPTED,
         DECLINED
+    }
+
+    // A fixed list, so that no personal data can be written on-chain as a reason
+    enum RevocationReason {
+        NONE,
+        ISSUED_BY_MISTAKE,
+        INCORRECT_DETAILS,
+        REQUIREMENTS_NOT_MET,
+        REPLACED,
+        OTHER
+    }
+
+    struct CertificateRecord {
+        address student;
+        uint256 courseId;
+        uint256 revokedAt; // Block timestamp of the revocation, 0 while valid
+        RevocationReason reason;
     }
 
     /**
@@ -365,10 +391,36 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
         uint256 tokenId = uint256(
             keccak256(abi.encodePacked(msg.sender, courseId, block.timestamp))
         );
+        // A record must never be replaced, because it may hold a revocation
+        require(certificateRecords[tokenId].student == address(0), "Certificate ID already used");
+        certificateRecords[tokenId].student = msg.sender;
+        certificateRecords[tokenId].courseId = courseId;
         bool mintSuccess = mint(msg.sender, tokenId, courses[courseId].certificateMetadata);
         require(mintSuccess, "Token mint failed");
         emit CertificateAccepted(courseId, msg.sender, tokenId);
         emit CertificateIssued(tokenId, msg.sender, courseId);
+    }
+
+    /**
+     * @dev Function to revoke a certificate that only the creator of its course can call.
+     * The token and its history stay. The student returns to PASSED, so a new offer can be made.
+     * @param tokenId The ID of the certificate to revoke.
+     * @param reason One of the listed reasons.
+     */
+    function revokeCertificate(uint256 tokenId, RevocationReason reason) external {
+        CertificateRecord storage record = certificateRecords[tokenId];
+        address student = record.student;
+        uint256 courseId = record.courseId;
+        require(student != address(0), "Unknown certificate");
+        require(courses[courseId].creator == msg.sender, "Invalid course creator");
+        require(record.revokedAt == 0, "Certificate already revoked");
+        require(reason != RevocationReason.NONE, "Revocation reason required");
+
+        record.revokedAt = block.timestamp;
+        record.reason = reason;
+        studentStatus[student][courseId] = Status.PASSED;
+        certificateOffers[student][courseId] = Offer.NONE;
+        emit CertificateRevoked(tokenId, courseId, student, reason, block.timestamp);
     }
 
     function getCoursesCount() public view returns (uint256) {

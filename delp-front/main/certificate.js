@@ -16,6 +16,24 @@ export function qrImage(url){
   return qr.createDataURL(4)
 }
 
+// Same order as RevocationReason in CourseManagement.sol.
+export const revocationReasons=['','Issued by mistake','Incorrect certificate details','Course requirements not met',
+  'Replaced by a new certificate','Other']
+
+// A revocation stays visible after the student burns the token.
+export async function certificateStatus(chain,id,blockTag='latest'){
+  const record=await chain.certificateRecords(id,{blockTag})
+  const topic='0x'+BigInt(id).toString(16).padStart(64,'0')
+  const transfers=await chain.queryFilter(chain.filters.Transfer(null,null,topic),0,blockTag)
+  const burned=transfers.some(ev=>/^0x0{40}$/.test(ev.args.to))
+  if(Number(record.revokedAt)){
+    const date=new Date(Number(record.revokedAt)*1000).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'})
+    return {state:'Revoked',burned,text:'Revoked on '+date+' · Reason: '+(revocationReasons[Number(record.reason)]||'Other')+
+      (burned?' · Token burned by the student':'')}
+  }
+  return burned ? {state:'Burned',burned,text:'Burned by the student'} : {state:'Valid',burned,text:'Valid · Not revoked'}
+}
+
 export async function checkCertificate(chain,page){
   const params=new URL(page).searchParams
   const id=params.get('certificate')
@@ -29,11 +47,12 @@ export async function checkCertificate(chain,page){
   const issues=await chain.queryFilter(chain.filters.CertificateIssued(topic),0,block)
   const event=issues.find(ev=>ev.transactionHash.toLowerCase()===tx.toLowerCase())
   if(!event) return {message:'No matching certificate issuance on this network.'}
-  const transfers=await chain.queryFilter(chain.filters.Transfer(null,null,topic),event.blockNumber,block)
-  if(transfers.some(ev=>/^0x0{40}$/.test(ev.args.to)))
-    return {message:'Certificate burned. Ownership is no longer valid.'}
+  const status=await certificateStatus(chain,id,block)
+  if(status.state==='Revoked')
+    return {event,status,message:'This certificate was revoked. Hardhat Local · Checked at block '+block}
+  if(status.burned) return {message:'Certificate burned. Ownership is no longer valid.'}
   const owner=await chain.ownerOf(id,{blockTag:block})
   if(owner.toLowerCase()!==event.args.student.toLowerCase())
     return {message:'Current owner does not match the original recipient.'}
-  return {event,message:'Hardhat Local · Checked at block '+block}
+  return {event,status,message:'Hardhat Local · Checked at block '+block}
 }
