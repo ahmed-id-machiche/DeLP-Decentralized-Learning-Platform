@@ -138,3 +138,6 @@ header button {font-size:14px;padding:10px}
 }
 #receiptStatus {overflow-wrap:anywhere}
 .revoked {color:#b3261e;font-weight:600}
+#myAddedCourses .choice {display:flex;align-items:center;gap:12px;font-weight:normal;cursor:pointer}
+#myAddedCourses .choice input {width:auto;margin:0}
+.pass {color:#087655}

@@ -34,7 +34,7 @@ const resetQuiz = setupQuiz(() => {
 })
 function clearResults() {
   resetQuiz()
-  for (const id of ["courseList", "myCertificates", "myCourses", "pendingOffers", "sentOffers", "issuedCertificates", "eventLog"])
+  for (const id of ["courseList", "myAddedCourses", "myCertificates", "myCourses", "pendingOffers", "sentOffers", "issuedCertificates", "eventLog"])
     document.getElementById(id)?.replaceChildren()
 }
 function resetWallet() {
@@ -192,6 +192,15 @@ function escapeText(value) {
   span.textContent = value
   return span.innerHTML
 }
+// Prerequisites of a course, with their names and whether the student completed them.
+async function readPrerequisites(contract, courseId, student) {
+  const ids = (await contract.getPrerequisites(courseId)).map(Number)
+  return Promise.all(ids.map(async id => ({
+    name: "Course #" + id + " · " + (await contract.courses(id)).certificateMetadata,
+    completed: student ? await contract.hasCompletedCourse(student, id) : undefined
+  })))
+}
+
 async function displayCourses() {
   if (typeof window.ethereum === "undefined") {
     alert("Please install MetaMask");
@@ -234,12 +243,32 @@ async function displayCourses() {
     tokenAmountInput.value = ethers.utils.formatEther(courseData.registrationBaseFee)
     tokenAmountInput.setAttribute('aria-label','Enrollment amount in DeLT')
     const status = Number(await contract.studentStatus(await signer.getAddress(), courseId))
+    const prerequisiteBox = document.createElement("div")
+    let missing = []
     function showEnrollment(value) {
       enrollButton.textContent = ['Enroll in course', 'Enrolled', 'Passed', 'Certified'][value]
-      enrollButton.disabled = !courseData.active || value !== 0
+      enrollButton.disabled = !courseData.active || value !== 0 || missing.length > 0
       tokenAmountInput.hidden = value !== 0
     }
-    showEnrollment(status)
+    // Returns a message when a missing prerequisite blocks a new enrollment.
+    async function checkPrerequisites(value) {
+      const prerequisites = await readPrerequisites(contract, courseId, await signer.getAddress())
+      missing = prerequisites.filter(p => !p.completed)
+      const message = missing.length && value === 0 ?
+        "You cannot enroll yet. Complete first: " + missing.map(p => p.name).join(", ") + "." : ""
+      const lines = prerequisites.map(p => [p.name + " · " + (p.completed ? "✓ Completed" : "✕ Missing"), p.completed ? "pass" : "revoked"])
+      if (lines.length) lines.unshift(["Prerequisites", ""])
+      if (message) lines.push([message, "revoked"])
+      prerequisiteBox.replaceChildren(...lines.map(([line, style]) => {
+        const p = document.createElement("p")
+        p.textContent = line
+        p.className = style
+        return p
+      }))
+      showEnrollment(value)
+      return message
+    }
+    await checkPrerequisites(status)
     tokenAmountInput.placeholder = "You can pay more than course fee for contributing in matching pool";
 
     enrollButton.addEventListener("click", async () => {
@@ -250,6 +279,12 @@ async function displayCourses() {
           alert(`Please enter a valid token amount greater than or equal to ${courseData.registrationBaseFee}.`);
         }
         try {
+          // Check again before MetaMask opens, because the list may be out of date.
+          const blocked = await checkPrerequisites(0)
+          if (blocked) {
+            eventLog.textContent = blocked
+            return
+          }
           const parsedTokenAmount = ethers.utils.parseEther(tokenAmount)
           // An earlier approval can still be valid after a failed enrollment.
           const allowance = await delt_contract.allowance(await signer.getAddress(), contractAddress)
@@ -294,6 +329,7 @@ async function displayCourses() {
       }
     })
 
+    courseDiv.appendChild(prerequisiteBox);
     courseDiv.appendChild(getCertificateButton);
     courseDiv.appendChild(tokenAmountInput);
     courseDiv.appendChild(enrollButton);
@@ -309,6 +345,7 @@ async function showMyAddedCourses() {
   const contract = new ethers.Contract(contractAddress, abi, signer);
 
   const container = document.getElementById("myAddedCourses");
+  const current = revision
   container.innerHTML = "";
 
   const coursesCount = await contract.getCoursesCount();
@@ -321,13 +358,69 @@ async function showMyAddedCourses() {
       <p>Registration Base Fee: ${ethers.utils.formatEther(courseData.registrationBaseFee)} DeLT</p>
       <p>Content Hash: ${escapeText(courseData.encryptedContentHash)}</p>
       <p>Certificate Metadata: ${escapeText(courseData.certificateMetadata)}</p>
-      <hr>
     `;
+    courseDiv.append(await prerequisiteEditor(contract, courseId), document.createElement("hr"))
+    if (current !== revision) return
     container.appendChild(courseDiv);
   }
   if (!container.children.length) {
     container.innerHTML = "<p>No courses added by this account yet.</p>";
   }
+}
+
+const MAX_PREREQUISITES = 5
+
+// Creator page: current prerequisites of one course, with a list to change them.
+async function prerequisiteEditor(contract, courseId) {
+  const box = document.createElement("div")
+  const summary = document.createElement("p")
+  const selected = (await contract.getPrerequisites(courseId)).map(Number)
+  const show = names => { summary.textContent = "Prerequisites: " + (names.join(", ") || "none") }
+  show((await readPrerequisites(contract, courseId)).map(p => p.name))
+  box.append(summary)
+  if (!courseId) return box // The first course has no earlier course to require.
+
+  const details = document.createElement("details")
+  const title = document.createElement("summary")
+  title.textContent = "Edit prerequisites"
+  details.append(title)
+  const choices = []
+  for (let id = 0; id < courseId; id++) {
+    const label = document.createElement("label")
+    label.className = "choice"
+    const input = document.createElement("input")
+    input.type = "checkbox"
+    input.checked = selected.includes(id)
+    const name = "Course #" + id + " · " + (await contract.courses(id)).certificateMetadata
+    label.append(input, name)
+    details.append(label)
+    choices.push({ id, name, input })
+  }
+  const save = document.createElement("button")
+  save.textContent = "Save prerequisites"
+  save.onclick = async () => {
+    const chosen = choices.filter(c => c.input.checked)
+    if (chosen.length > MAX_PREREQUISITES)
+      return eventLog.textContent = "Choose at most " + MAX_PREREQUISITES + " prerequisites."
+    const current = revision
+    save.disabled = true
+    try {
+      const transaction = await contract.setPrerequisites(courseId, chosen.map(c => c.id))
+      await transaction.wait()
+      if (current !== revision) return
+      show(chosen.map(c => c.name))
+      eventLog.textContent = "Prerequisites saved for course #" + courseId
+    } catch (error) {
+      console.error(error)
+      if (current === revision) eventLog.textContent = error.code === 4001 ?
+        "Cancelled in the wallet. Prerequisites were not changed." : "Prerequisites not saved: " + (error.reason || error.message)
+    } finally {
+      save.disabled = false
+    }
+  }
+  details.append(save)
+  box.append(details)
+  return box
 }
 
 async function showMyEnrolledCourses() {

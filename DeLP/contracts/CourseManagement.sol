@@ -18,6 +18,12 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
     mapping(uint256 => Course) public courses;
     mapping(address => mapping(uint256 => Status)) public studentStatus;
 
+    // Earlier courses that a student must complete before enrolling
+    uint256 public constant MAX_PREREQUISITES = 5;
+    mapping(uint256 => uint256[]) private _prerequisites;
+    // True from a revocation until the student accepts a new certificate
+    mapping(address => mapping(uint256 => bool)) private _awaitingReplacement;
+
     // Certificate offers are tracked apart from the student status
     mapping(address => mapping(uint256 => Offer)) public certificateOffers;
     // Kept for every certificate ever issued, even after a revocation or a burn
@@ -35,6 +41,7 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
 
     // Events
     event CourseAdded(uint256 indexed courseId, address indexed creator);
+    event PrerequisitesUpdated(uint256 indexed courseId, uint256[] prerequisites);
     event CourseEnrolled(uint256 indexed courseId, address indexed student);
     event CourseDeactivated(uint256 courseId, address owner);
     event CourseActivated(uint256 courseId, address owner);
@@ -169,6 +176,40 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
     }
 
     /**
+     * @dev Function to replace the prerequisites of a course. An empty list removes them.
+     * Students who are already enrolled are not affected.
+     * @param courseId The ID of the course to update.
+     * @param prerequisites IDs of earlier courses. A lower ID always exists and cannot create a loop.
+     */
+    function setPrerequisites(uint256 courseId, uint256[] calldata prerequisites)
+        external
+        onlyCourseCreator(courseId)
+    {
+        require(prerequisites.length <= MAX_PREREQUISITES, "Too many prerequisites");
+        for (uint256 i = 0; i < prerequisites.length; i++) {
+            require(prerequisites[i] < courseId, "Prerequisite must be an earlier course");
+            for (uint256 j = 0; j < i; j++) {
+                require(prerequisites[i] != prerequisites[j], "Duplicate prerequisite");
+            }
+        }
+        _prerequisites[courseId] = prerequisites;
+        emit PrerequisitesUpdated(courseId, prerequisites);
+    }
+
+    function getPrerequisites(uint256 courseId) external view returns (uint256[] memory) {
+        return _prerequisites[courseId];
+    }
+
+    /**
+     * @dev Whether a course counts as a completed prerequisite for a student.
+     * A course with a revoked certificate counts again only after a new one is accepted.
+     */
+    function hasCompletedCourse(address student, uint256 courseId) public view returns (bool) {
+        return studentStatus[student][courseId] >= Status.PASSED
+            && !_awaitingReplacement[student][courseId];
+    }
+
+    /**
      * @dev Function to enroll in a course by paying the registration fee.
      * @param courseId The ID of the course to enroll in.
      * @param tokenAmount The amount of DeLT tokens to be used for enrollment.
@@ -186,6 +227,10 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
             tokenAmount >= courseFee,
             "Insufficient Token Amount"
         );
+        uint256[] memory prerequisites = _prerequisites[courseId];
+        for (uint256 i = 0; i < prerequisites.length; i++) {
+            require(hasCompletedCourse(msg.sender, prerequisites[i]), "Prerequisite not completed");
+        }
         // The amount of token in input argument can be more than course fee
         // The course fee amount will be payed as fee to course creator
         // The remaining token amount will be added to the matching pool as a donation
@@ -388,6 +433,7 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
         // Update the state before minting, because minting calls the receiver when it is a contract
         certificateOffers[msg.sender][courseId] = Offer.ACCEPTED;
         studentStatus[msg.sender][courseId] = Status.CERTIFIED;
+        _awaitingReplacement[msg.sender][courseId] = false;
         uint256 tokenId = uint256(
             keccak256(abi.encodePacked(msg.sender, courseId, block.timestamp))
         );
@@ -420,6 +466,7 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
         record.reason = reason;
         studentStatus[student][courseId] = Status.PASSED;
         certificateOffers[student][courseId] = Offer.NONE;
+        _awaitingReplacement[student][courseId] = true;
         emit CertificateRevoked(tokenId, courseId, student, reason, block.timestamp);
     }
 

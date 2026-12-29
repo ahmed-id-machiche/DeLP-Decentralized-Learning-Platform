@@ -51,13 +51,15 @@ async function populate(provider,quizUrl){
   assert.equal(await courses.getCoursesCount(),0n,'Demo requires an empty local catalog')
   const mine=async tx=>(await tx).wait()
   const unit=ethers.parseEther('1')
-  for(const [i,title] of ['Wallet essentials','Smart contracts','Quadratic funding'].entries()){
+  for(const [i,title] of ['Wallet essentials','Smart contracts','Quadratic funding','Advanced DeLP'].entries()){
     await mine(courses.addCourse('demo-only-'+i,unit*BigInt(i+1),title))
   }
+  await mine(courses.setPrerequisites(1,[0]))
+  await mine(courses.setPrerequisites(3,[0,2]))
   await mine(token.transfer(learner.address,unit*7n))
   await mine(token.connect(learner).approve(contractAddress,unit*7n))
   await mine(courses.connect(learner).enrollInCourse(0,unit*2n))
-  await mine(courses.connect(learner).enrollInCourse(1,unit*2n))
+  await assert.rejects(courses.connect(learner).enrollInCourse(1,unit*2n),/Prerequisite not completed/)
   await mine(courses.connect(learner).enrollInCourse(2,unit*3n))
   const server=quizUrl ? {url:quizUrl,close(){}} : await localServer(provider,courses,teacher)
   try {
@@ -69,8 +71,12 @@ async function populate(provider,quizUrl){
       await mine(courses.connect(learner).acceptCertificate(id))
     }
   } finally { server.close() }
+  await mine(courses.connect(learner).enrollInCourse(1,unit*2n))
   const tokens=await courses.getAddressToCertificates(learner.address)
   await mine(courses.revokeCertificate(tokens[1],2)) // Incorrect certificate details
+  // Course 3 stays closed to the learner until the certificate for course 2 is replaced.
+  assert.equal(await courses.hasCompletedCourse(learner.address,0),true)
+  assert.equal(await courses.hasCompletedCourse(learner.address,2),false)
   return learner.address
 }
 module.exports=populate
