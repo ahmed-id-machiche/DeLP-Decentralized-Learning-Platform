@@ -26,6 +26,14 @@ myEnrolledCoursesButton.onclick = showMyEnrolledCourses
 const localChain = "0x7a69"
 const wallet = window.ethereum
 const addresses = document.getElementById("walletAddress")
+// An already running demo server has the previous static file allowlist.
+const rewards = import("./rewards.js").then(module => {
+  module.setupFunding(offersContract, addresses)
+  return module
+}).catch(() => {
+  document.getElementById("rewardMessage").textContent = "Restart the web server to load rewards."
+  return null
+})
 const walletStatus = document.getElementById("walletStatus")
 let revision = 0
 const resetQuiz = setupQuiz(() => {
@@ -34,6 +42,8 @@ const resetQuiz = setupQuiz(() => {
 })
 function clearResults() {
   resetQuiz()
+  if (document.getElementById("fundRewards").onclick)
+    document.getElementById("rewardMessage").textContent = ""
   for (const id of ["courseList", "myAddedCourses", "myCertificates", "myCourses", "pendingOffers", "sentOffers", "issuedCertificates", "eventLog"])
     document.getElementById(id)?.replaceChildren()
 }
@@ -231,7 +241,13 @@ async function displayCourses() {
           <p>Content Hash on IPFS: ${escapeText(courseData.encryptedContentHash)}</p>
       `;
 
-    const enrollButton = document.createElement("button");
+      const features = await rewards
+      if (features) {
+        const summary = document.createElement("p")
+        summary.textContent = await features.courseSummary(contract, courseId)
+        courseDiv.append(summary)
+      }
+      const enrollButton = document.createElement("button");
     enrollButton.textContent = "Enroll in course";
 
     const getCertificateButton = document.createElement("button");
@@ -424,6 +440,7 @@ async function prerequisiteEditor(contract, courseId) {
 }
 
 async function showMyEnrolledCourses() {
+  const current = revision
   if (typeof window.ethereum === "undefined") return;
   const provider = localProvider();
   const signer = provider.getSigner(addresses.value);
@@ -448,6 +465,9 @@ async function showMyEnrolledCourses() {
       <p>Certificate Metadata: ${escapeText(courseData.certificateMetadata)}</p>
       <hr>
     `;
+    const features = await rewards
+    if (features) courseDiv.append(await features.studentRewards(contract, courseId, userAddress))
+    if (current !== revision) return
     container.appendChild(courseDiv);
   }
   if (!container.children.length) {
@@ -617,18 +637,26 @@ updateMatchingFundsButton.addEventListener("click", async () => {
 
 // Event listener for the Withdraw Funds button
 withdrawFundsButton.addEventListener("click", async () => {
+  if (!addresses.value) {
+    eventLog.textContent = "Connect the owner wallet first."
+    return
+  }
   const provider = localProvider()
   const signer = provider.getSigner(addresses.value);
   const contract = new ethers.Contract(contractAddress, abi, signer);
-  const delt_contract = new ethers.Contract(delt_contractAddress, delt_abi, signer);
 
   try {
-    const amountToWithdraw = delt_contract.balanceOf(contractAddress);
+    // The contract also holds course rewards, which belong to separate pools.
+    const amountToWithdraw = await contract.matchingPool();
+    if (amountToWithdraw.isZero()) {
+      eventLog.textContent = "The matching pool is empty."
+      return
+    }
 
     // Call the withdrawFunds function on the contract
     const transactionResponse = await contract.withdrawFunds(amountToWithdraw);
     await transactionResponse.wait();
-    console.log("Withdraw Funds function completed!");
+    eventLog.textContent = "Withdrew " + ethers.utils.formatEther(amountToWithdraw) + " DeLT from the matching pool."
 
   } catch (error) {
     alert(error.data?.message || error.message)

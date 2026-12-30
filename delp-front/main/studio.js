@@ -1,4 +1,5 @@
 import { ethers } from '../ethers-5.6.esm.min.js'
+const rewards = import('./rewards.js').catch(() => null)
 import { certificateLink, qrImage, checkCertificate, certificateStatus } from './certificate.js'
 import { abi, contractAddress } from '../constants.js'
 import { delt_abi, delt_contractAddress } from '../delt_constants.js'
@@ -160,6 +161,7 @@ function listCourses() {
     add(row,'p',c.description)
     add(row,'p','Creator '+c.creator)
     add(row,'p',c.students+' enrolled · '+c.passed+' passed · '+c.issued+' certificates issued')
+    if(c.summary) add(row,'p',c.summary)
     action(row,'Course quiz →',()=>{
       $('quizId').value=c.id
       openTab(null,'Quiz')
@@ -183,14 +185,15 @@ async function refresh(){
       ...['CourseAdded','CourseEnrolled','CoursePassed','CertificateIssued'].map(name=>chain.queryFilter(chain.filters[name](),0,block)),
       chain.matchingPool({blockTag:block})
     ])
+    const features=await rewards
     catalog=await Promise.all(created.map(async event=>{
       const id=event.args.courseId.toString()
-      const c=await chain.courses(id,{blockTag:block})
+      const [c,summary]=await Promise.all([chain.courses(id,{blockTag:block}),features?.courseSummary(chain,id,{blockTag:block})])
       const details=JSON.parse(localStorage.getItem('delp.course.'+event.transactionHash)||'{}')
       const total=events=>events.filter(e=>e.args.courseId.eq(id)).length
       return {id,title:details.title||'Course '+id,description:details.description||c.certificateMetadata,
         creator:c.creator,metadata:c.certificateMetadata,fee:format(c.registrationBaseFee),active:c.active,
-        students:total(enrolled),passed:total(passed),issued:total(issued)}
+        summary,students:total(enrolled),passed:total(passed),issued:total(issued)}
     }))
     $('stats').replaceChildren()
     for(const [name,n] of [['Courses',created.length],['Enrollments',enrolled.length],['Passed',passed.length],['Issued',issued.length],['Pool · DeLT',format(pool)]]) {

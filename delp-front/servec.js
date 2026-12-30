@@ -15,6 +15,7 @@ const quiz = quizHandler(new Contract(contractAddress, abi, provider), registry,
 const files = new Map([
   ['/main/main.html', 'text/html'],
   ['/main/studio.js', 'text/javascript'],
+  ['/main/rewards.js', 'text/javascript'],
   ['/main/certificate.js', 'text/javascript'],
   ['/main/qrcode.mjs', 'text/javascript'],
   ['/main/main.js', 'text/javascript'],
