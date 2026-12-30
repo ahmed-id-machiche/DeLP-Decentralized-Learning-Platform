@@ -441,6 +441,7 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
         require(certificateRecords[tokenId].student == address(0), "Certificate ID already used");
         certificateRecords[tokenId].student = msg.sender;
         certificateRecords[tokenId].courseId = courseId;
+        _latestCertificate[courseId][msg.sender] = tokenId;
         bool mintSuccess = mint(msg.sender, tokenId, courses[courseId].certificateMetadata);
         require(mintSuccess, "Token mint failed");
         emit CertificateAccepted(courseId, msg.sender, tokenId);
@@ -468,6 +469,59 @@ contract CourseManagement is QuadraticFunding, SoulBoundCertificate, EIP712 {
         certificateOffers[student][courseId] = Offer.NONE;
         _awaitingReplacement[student][courseId] = true;
         emit CertificateRevoked(tokenId, courseId, student, reason, block.timestamp);
+    }
+
+    // Sponsors fund whole awards for a specific course, separately from matching funds.
+    uint256 public constant REWARD_AMOUNT = 1 ether; // DeLT has 18 decimals
+    mapping(uint256 => mapping(address => uint256)) private _latestCertificate;
+    mapping(uint256 => mapping(address => bool)) public rewardClaimed;
+    mapping(uint256 => mapping(address => uint8)) public ratings;
+
+    struct CourseStats {
+        uint256 rewardPool;
+        uint256 ratingTotal;
+        uint256 ratingCount;
+    }
+    mapping(uint256 => CourseStats) public courseStats;
+
+    event RewardsFunded(uint256 indexed courseId, address indexed sponsor, uint256 amount);
+    event RewardClaimed(uint256 indexed courseId, address indexed student, uint256 amount);
+    event CourseRated(uint256 indexed courseId, address indexed student, uint8 stars);
+
+    function hasValidCertificate(uint256 courseId, address student) public view returns (bool) {
+        // Burning removes ownership, while revocation changes the course status.
+        return studentStatus[student][courseId] == Status.CERTIFIED
+            && _ownerOf(_latestCertificate[courseId][student]) == student;
+    }
+
+    function fundRewards(uint256 courseId, uint256 amount) external {
+        require(courseId < _courseIdCounter, "Invalid Course ID");
+        require(amount > 0 && amount % REWARD_AMOUNT == 0, "Fund whole rewards");
+        require(delToken.transferFrom(msg.sender, address(this), amount), "Funding failed");
+        courseStats[courseId].rewardPool += amount;
+        emit RewardsFunded(courseId, msg.sender, amount);
+    }
+
+    function claimReward(uint256 courseId) external {
+        require(hasValidCertificate(courseId, msg.sender), "Valid certificate required");
+        require(!rewardClaimed[courseId][msg.sender], "Already claimed");
+        CourseStats storage stats = courseStats[courseId];
+        require(stats.rewardPool >= REWARD_AMOUNT, "Reward pool empty");
+        rewardClaimed[courseId][msg.sender] = true;
+        stats.rewardPool -= REWARD_AMOUNT;
+        require(delToken.transfer(msg.sender, REWARD_AMOUNT), "Reward transfer failed");
+        emit RewardClaimed(courseId, msg.sender, REWARD_AMOUNT);
+    }
+
+    function rateCourse(uint256 courseId, uint8 stars) external {
+        require(hasValidCertificate(courseId, msg.sender), "Valid certificate required");
+        require(stars >= 1 && stars <= 5, "Rate from 1 to 5");
+        require(ratings[courseId][msg.sender] == 0, "Already rated");
+        ratings[courseId][msg.sender] = stars;
+        CourseStats storage stats = courseStats[courseId];
+        stats.ratingTotal += stars;
+        stats.ratingCount++;
+        emit CourseRated(courseId, msg.sender, stars);
     }
 
     function getCoursesCount() public view returns (uint256) {

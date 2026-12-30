@@ -20,6 +20,16 @@ node delp-front/test/demo.cjs
 
 The script publishes quizzes for courses 0 and 2 on the web server, passes them as the learner and records the signed results before the courses are marked as passed. This writes four sample course records, three enrollments, a 1 DeLT donation, two quiz proofs, two quiz results and two certificate offers that the learner accepts. The certificate for course 0 stays valid. The one for course 2 is revoked. Course 1 requires course 0, which the learner completed before enrolling. Course 3 requires courses 0 and 2, so **List of courses** in **Student** shows the learner one Completed and one Missing prerequisite. Everything is on the local chain using Hardhat accounts 0 and 1. It prints the learner address to paste into Explorer. These records use placeholder content hashes. The script refuses a nonempty catalog. Restarting the local chain loses all chain data, including test balances. Restarting the web server clears in-memory course quizzes and their server-side results.
 
+## Certificate rewards and verified ratings
+
+Use a fresh deployment of the updated contracts and restart the web server. Restarting Hardhat clears local chain data. The four optional sample courses above give account 1 a valid certificate for course 0 and a revoked certificate for course 2.
+
+1. Connect Hardhat account 0 in **Funding**. Under **Fund certificate rewards**, enter course ID 0 and 2 DeLT. Approve the allowance if prompted, then confirm funding. Any wallet can contribute whole DeLT. Contributions stay in that course's pool until claimed, separately from matching funds.
+2. Switch to account 1 and open **Student → My enrolled courses**. Claim 1 DeLT for course 0. Choose a rating from 1 to 5 stars and publish it. Each action requires its own confirmation. A rating does not require a funded pool.
+3. Refresh **Explorer**. Course 0 now shows the average, number of ratings and 1 DeLT remaining. Course 2 has no claim or rating controls for the revoked certificate.
+
+Only a wallet holding a valid certificate can claim or rate. Both actions are permanent and limited to once per wallet per course. Burning or revocation blocks future actions. It leaves earlier payments and ratings intact. A replacement certificate does not reset either limit.
+
 ## Restart after closing the servers
 
 The first time only, create the test key that signs quiz results. From BlockChanie run
@@ -43,7 +53,7 @@ In a second terminal from BlockChanie run the following on the fresh node. Deplo
 ```powershell
 Set-Location DeLP
 .\node_modules\.bin\hardhat.cmd run scripts/deploy.js --network localhost
-.\node_modules\.bin\hardhat.cmd deploy --tags coursequiz --network localhost
+.\node_modules\.bin\hardhat.cmd deploy --tags coursequiz --network localhost --reset
 .\node_modules\.bin\hardhat.cmd run scripts/deploy-integrity.js --network localhost
 node ../delp-front/servec.js
 ```

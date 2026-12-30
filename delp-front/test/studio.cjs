@@ -83,6 +83,27 @@ async function run() {
   assert.equal(await populate(hre.ethers.provider),student.address)
   await assert.rejects(populate(hre.ethers.provider),/empty local catalog/)
   const [id]=await course.getAddressToCertificates(student.address)
+  // Use the same ethers v5 adapter as the browser, with test wallets on this chain.
+  const {ethers}=await import('../ethers-5.6.esm.min.js')
+  const {abi}=await import('../constants.js')
+  const {setupFunding,studentRewards}=await import('../main/rewards.js')
+  const provider=new ethers.providers.Web3Provider(hre.network.provider,31337)
+  const sponsor=new ethers.Contract(course.target,abi,provider.getSigner(0))
+  setupFunding(()=>sponsor,{value:await sponsor.signer.getAddress()})
+  $('rewardCourse').value='0'
+  $('rewardAmount').value='2'
+  await $('fundRewards').onclick()
+  assert.match($('rewardMessage').textContent,/Funded course #0/)
+  const learner=sponsor.connect(provider.getSigner(student.address))
+  const revoked=await studentRewards(learner,2,student.address)
+  assert.equal(revoked.querySelector('button'),null)
+  const panel=await studentRewards(learner,0,student.address)
+  await panel.querySelector('button').onclick()
+  assert.match(panel.textContent,/Reward claimed/)
+  panel.querySelector('select').value='4'
+  await panel.querySelector('button').onclick()
+  assert.match(panel.textContent,/Your rating 4\/5/)
+  assert.equal(panel.querySelector('button'),null)
   // ethers retains the highest block it saw before switching to this test chain.
   const liveHeight=BigInt((await request(base.replace('8080','8545'),{
     method:'POST',headers:{'Content-Type':'application/json'},
@@ -99,6 +120,7 @@ async function run() {
   w.fetch=global.fetch
   await $('refresh').onclick()
   assert.match($('publicCourses').textContent,/1 enrolled .*1 passed .*1 certificates issued/)
+  assert.match($('publicCourses').textContent,/4.0 \/ 5 · 1 rating · Reward pool 1.0 DeLT/)
   $('holder').value=student.address
   await $('lookup').onsubmit({preventDefault(){}})
   assert.match($('proof').textContent,/Verified/)

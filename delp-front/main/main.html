@@ -87,7 +87,7 @@
 
     <div id="Owner" class="tabcontent">
         <h3>Owner Functions</h3>
-        <button id="withdrawFundsButton">Withdraw Funds</button>
+        <button id="withdrawFundsButton">Withdraw matching pool</button>
         <button id="updateMatchingFundsButton">Update Matching Funds</button>
         <button id="toggleWithdrawFundsButton">Toggle Withdrawal</button>
         <button id="resetContributionsButton">Reset Contributions</button>
@@ -179,6 +179,7 @@
             <!-- This div will contain the list of courses -->
         </div>
         <br><br><br>
+        <p>Open your enrolled courses to claim 1 DeLT and rate each course once after accepting a valid certificate.</p>
         <button id="myEnrolledCoursesButton">My enrolled courses</button>
 
         <div id="myCourses">
@@ -203,6 +204,16 @@
 <label>Project A<input type="range" min="1" max="20" value="3" id="supportA"></label>
 <label>Project B<input type="range" min="1" max="20" value="1" id="supportB"></label>
 <progress id="split" max="1" aria-label="Project A share"></progress><p id="allocation"></p></section><h2>Manage funding</h2>
+        <section class="entry">
+          <h3>Fund certificate rewards</h3>
+          <p>Each DeLT pays one certified student. Contributions stay in the selected course's pool.</p>
+          <label for="rewardCourse">Course ID</label>
+          <input id="rewardCourse" type="number" min="0" step="1" placeholder="0">
+          <label for="rewardAmount">Whole DeLT</label>
+          <input id="rewardAmount" type="number" min="1" step="1" value="1">
+          <button id="fundRewards" disabled>Fund rewards</button>
+          <p id="rewardMessage" role="status"></p>
+        </section>
         <label for="tokenAmount">Increase matching pool (DeLT):</label>
         <input type="number" id="tokenAmount" placeholder="1 DeLT" min="1">
         <button id="addToPoolButton">Add to pool</button>
